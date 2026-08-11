@@ -58,10 +58,12 @@ can be linked and reviewed on its own.
 
 Editions are directories on `main` rather than long-lived branches, so that
 
-- every edition is tested by CI on every push - this project builds the
-  interpreter from the language's `main`, and Jennifer is pre-1.0, so an old
-  edition can break through no fault of its own. Better a red check than a
-  learner hitting a parse error;
+- every edition is tested by CI on every push, against a pinned Jennifer release.
+  A second, weekly job runs them all against the language's `main` as well:
+  Jennifer is pre-1.0 and takes breaking changes at milestone boundaries, so an
+  old edition can break through no fault of its own. That job is allowed to fail -
+  a red one means an edition needs updating, not that a pull request is broken.
+  Better a red weekly check than a learner hitting a parse error;
 - a change that belongs in *all* editions (a doc convention, a license header) is
   one commit, not one cherry-pick per branch;
 - an edition can still be fixed independently forever: edit `v1/`, tag `1.0.1`,
@@ -76,7 +78,7 @@ number - a chapter marker, not an API-compatibility claim.
 | ------------- | ----------------------------------------------------------- |
 | `v1/` ...     | one self-contained edition per directory                     |
 | `JENNIFER.md` | the Jennifer language reference, for coding assistants       |
-| `.github/`    | CI: builds the interpreter, runs every edition in a matrix   |
+| `.github/`    | CI: installs the pinned Jennifer release, runs every edition in a matrix |
 
 ## License
 
