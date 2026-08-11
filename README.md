@@ -17,7 +17,7 @@ before it.
 | [`v2/`](v2/) | `2.0.0` | **more ops**: `pow`, `relu` (`math.max(0, x)`), `exp` / `ln` (both in `math`), and the constant-operand field `pow` needs |
 | [`v3/`](v3/) | `3.0.0` | **a neuron and an MLP**: a neuron is `tanh(sum(w_i * x_i) + b)`; a layer is a list of neurons; a 2-layer MLP is the classic micrograd finale. The parameters are the leading leaf nodes; `resetTo(numParams)` rebuilds the graph each step |
 | [`v4/`](v4/) | `4.0.0` | **batching and a real dataset**: two-moons classification with mini-batch SGD, a margin loss and L2 |
-| `v5/`        | `5.0.0` | **making it fast**: profile first, then stop zeroing the whole tape in `backward`, fold `value op constant` into one node, and apply L2 as weight decay instead of building it as graph. 17% faster, byte-identical output - and two predicted wins that measured at zero |
+| [`v5/`](v5/) | `5.0.0` | **making it fast**: profile first, then stop zeroing the whole tape in `backward`, fold `value op constant` into one node, and apply L2 as weight decay instead of building it as graph. 17% faster, byte-identical output - and two predicted wins that measured at zero |
 
 ## Run one
 

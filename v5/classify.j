@@ -68,35 +68,27 @@ while ($epoch < EPOCHS) {
         resetTo($numParams);
 
         # --- data loss: mean over the batch of relu(1 - y * score) ------------
-        def one as int init leaf(1.0);
+        # The label and the 1.0 are constants, so `mulc` / `addc` fold them into
+        # the node instead of allocating a leaf for each (v5).
         def sum as int init leaf(0.0);
         def bi as int init 0;
         while ($bi < len($batch)) {
             def si as int init $batch[$bi];
             def inputs as list of int init [leaf($data.xs[$si][0]), leaf($data.xs[$si][1])];
             def out as list of int init mlpForward($net, $inputs);
-            def y as int init leaf($data.ys[$si]);
-            def margin as int init reluOp(sub($one, mul($y, $out[0])));
+            def margin as int init reluOp(addc(mulc($out[0], -$data.ys[$si]), 1.0));
             $sum = add($sum, $margin);
             $bi = $bi + 1;
         }
-        def scale as int init leaf(1.0 / len($batch));
-        def dataLoss as int init mul($sum, $scale);
-
-        # --- L2 regularization: alpha * sum(p^2) -----------------------------
-        def reg as int init leaf(0.0);
-        def pi as int init 0;
-        while ($pi < $numParams) {
-            $reg = add($reg, powc($params[$pi], 2.0));
-            $pi = $pi + 1;
-        }
-        def total as int init add($dataLoss, mul(leaf(ALPHA), $reg));
+        def total as int init mulc($sum, 1.0 / len($batch));
 
         backward($total);
 
-        # Decay the step size across training, as micrograd's demo does.
+        # Decay the step size across training, as micrograd's demo does. The L2
+        # regularizer is applied here as weight decay rather than as 210 nodes of
+        # graph per batch - same gradient, no tape (v5).
         def rate as float init 1.0 - 0.9 * $epoch / EPOCHS;
-        sgdStep($params, $rate);
+        sgdStepDecay($params, $rate, ALPHA);
 
         $start = $stop;
     }

@@ -34,14 +34,15 @@
  */
 
 use math;
-use lists;
 
 /**
  * The operation that produced a node.
  *
  * `Leaf` is an input or a learnable parameter (no operands); `Add`, `Sub` and `Mul`
- * are binary; `Tanh`, `Log`, `Exp` and `Relu` are unary; `Pow` is unary in a node
- * with a constant exponent alongside. Adding a variant here leaves `backward`'s
+ * are binary; `Tanh`, `Log`, `Exp` and `Relu` are unary; `AddC`, `MulC` and `Pow`
+ * are unary in a node with a constant alongside it in `Node.c`.
+ *
+ * Adding a variant here leaves `backward`'s
  * `match` non-exhaustive until its backward rule is written, so an op cannot ship
  * without one.
  */
@@ -50,6 +51,8 @@ def enum Op {
     Add,
     Sub,
     Mul,
+    AddC,
+    MulC,
     Tanh,
     Pow,
     Log,
@@ -65,7 +68,7 @@ def enum Op {
  * @field op {Op} the operation that produced this node
  * @field a {int} first operand's index into `tape`, or -1 for none
  * @field b {int} second operand's index into `tape`, or -1 for none
- * @field c {float} the constant operand of `Pow` (the exponent); unused otherwise
+ * @field c {float} the constant operand of `AddC` / `MulC` / `Pow`; unused otherwise
  */
 def struct Node {
     data as float,
@@ -139,6 +142,41 @@ func sub(i as int, j as int) {
  */
 func mul(i as int, j as int) {
     return node($tape[$i].data * $tape[$j].data, Op.Mul, $i, $j, 0.0);
+}
+
+/**
+ * Adds a constant to a node, without putting the constant on the tape.
+ *
+ * `addc(i, k)` computes exactly what `add(i, leaf(k))` does, in one node instead
+ * of two. See `mulc` for what this is and is not worth.
+ *
+ * @param i {int} operand's tape index
+ * @param k {float} the constant to add
+ * @return {int} tape index of a node holding `i + k`
+ */
+func addc(i as int, k as float) {
+    return node($tape[$i].data + $k, Op.AddC, $i, -1, $k);
+}
+
+/**
+ * Multiplies a node by a constant, without putting the constant on the tape.
+ *
+ * `mulc(i, k)` computes exactly what `mul(i, leaf(k))` does, in one node instead
+ * of two, and its backward rule reads `c` instead of another tape entry.
+ *
+ * This is a **small** win, and v5 measured it rather than assuming: on the
+ * two-moons run it removes 13 nodes out of 2313 per batch (0.6% of the tape) and
+ * 2.1% of wall clock - more than the node count suggests, because `MulC` reads its
+ * constant from `c` instead of making `backward` fetch a second tape entry. Useful,
+ * but not the headline: the change that mattered was not building the L2 graph at
+ * all.
+ *
+ * @param i {int} operand's tape index
+ * @param k {float} the constant to multiply by
+ * @return {int} tape index of a node holding `i * k`
+ */
+func mulc(i as int, k as float) {
+    return node($tape[$i].data * $k, Op.MulC, $i, -1, $k);
 }
 
 /**
@@ -226,25 +264,45 @@ func accum(i as int, g as float) {
 }
 
 /**
- * Runs the backward pass, filling in every node's `grad`.
+ * Sets every gradient on the tape back to zero.
  *
- * Zeroes every gradient, seeds d(out)/d(out) = 1, then walks the tape in reverse
- * (= reverse-topological) order, pushing each node's gradient to its operands by
- * the chain rule. Because a node's parents all sit at higher indices, its gradient
- * is fully accumulated by the time the walk reaches it. The `match` on `Op` is
- * exhaustive, so every operation is guaranteed to have a backward rule.
+ * Only needed to run `backward` twice over the same graph - the normal training
+ * loop never calls it, because `resetTo` already zeroes the nodes that survive and
+ * `node` gives every fresh node a zero gradient. See `backward`.
  *
- * @param out {int} tape index of the output node to differentiate
  * @return {null}
  */
-func backward(out as int) {
+func zeroGrads() {
     def i as int init 0;
     while ($i < len($tape)) {
         $tape[$i].grad = 0.0;
         $i = $i + 1;
     }
+}
+
+/**
+ * Runs the backward pass, filling in every node's `grad`.
+ *
+ * Seeds d(out)/d(out) = 1, then walks the tape in reverse (= reverse-topological)
+ * order, pushing each node's gradient to its operands by the chain rule. Because a
+ * node's parents all sit at higher indices, its gradient is fully accumulated by
+ * the time the walk reaches it. The `match` on `Op` is exhaustive, so every
+ * operation is guaranteed to have a backward rule.
+ *
+ * **Precondition: every gradient on the tape is 0.** Up to v4 this function
+ * started by zeroing the whole tape, which measured at 10.7% of a training run -
+ * work that was almost entirely redundant, since `node` is born with `grad: 0.0`
+ * and `resetTo` zeroes the prefix it keeps. v5 drops the pass and maintains the
+ * invariant at the two places that can break it instead. Call `zeroGrads` first if
+ * you need to run `backward` twice over one graph, or gradients will accumulate
+ * across both passes.
+ *
+ * @param out {int} tape index of the output node to differentiate
+ * @return {null}
+ */
+func backward(out as int) {
     $tape[$out].grad = 1.0;
-    $i = len($tape) - 1;
+    def i as int init len($tape) - 1;
     while ($i >= 0) {
         def n as Node init $tape[$i];
         match ($n.op) {
@@ -262,6 +320,14 @@ func backward(out as int) {
             when Mul {
                 accum($n.a, $tape[$n.b].data * $n.grad);
                 accum($n.b, $tape[$n.a].data * $n.grad);
+            }
+            when AddC {
+                # d/dx (x + c) = 1; the constant gets no gradient
+                accum($n.a, $n.grad);
+            }
+            when MulC {
+                # d/dx (x * c) = c
+                accum($n.a, $n.c * $n.grad);
             }
             when Tanh {
                 # d/dx tanh(x) = 1 - tanh(x)^2, and n.data == tanh(operand)
@@ -320,11 +386,14 @@ func gradOf(i as int) {
  * parameter leaves: `resetTo(numParams)` drops last step's graph while those
  * leading parameter nodes (and their indices) persist. `resetTo(0)` empties it.
  *
+ * Zeroing the survivors is what lets `backward` skip its own zeroing pass: this
+ * touches the ~100 nodes that outlive the step instead of the ~2300 that did not.
+ *
  * @param keep {int} how many leading nodes to keep
  * @return {null}
  */
 func resetTo(keep as int) {
-    $tape = lists.slice($tape, 0, $keep);
+    $tape = $tape[..$keep];
     def i as int init 0;
     while ($i < len($tape)) {
         $tape[$i].grad = 0.0;

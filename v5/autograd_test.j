@@ -212,3 +212,119 @@ func testMixedOpsAccumulate() {
     testing.assertTrue(math.abs(valueOf($f) - math.E) < 1.0e-12);
     testing.assertTrue(math.abs(gradOf($xi) - 2.0) < 1.0e-12);
 }
+
+/**
+ * Checks that `addc` matches `add` against a constant leaf, value and gradient.
+ *
+ * @return {null}
+ */
+func testAddcMatchesAdd() {
+    resetTo(0);
+    def a as int init leaf(3.0);
+    def folded as int init addc($a, 2.5);
+    backward($folded);
+    testing.assertEqual(valueOf($folded), 5.5);
+    testing.assertEqual(gradOf($a), 1.0);
+
+    resetTo(0);
+    def b as int init leaf(3.0);
+    def viaLeaf as int init add($b, leaf(2.5));
+    backward($viaLeaf);
+    testing.assertEqual(valueOf($viaLeaf), 5.5);
+    testing.assertEqual(gradOf($b), 1.0);
+}
+
+/**
+ * Checks that `mulc` matches `mul` against a constant leaf, value and gradient.
+ *
+ * @return {null}
+ */
+func testMulcMatchesMul() {
+    resetTo(0);
+    def a as int init leaf(3.0);
+    def folded as int init mulc($a, -2.0);
+    backward($folded);
+    testing.assertEqual(valueOf($folded), -6.0);
+    testing.assertEqual(gradOf($a), -2.0);
+
+    resetTo(0);
+    def b as int init leaf(3.0);
+    def viaLeaf as int init mul($b, leaf(-2.0));
+    backward($viaLeaf);
+    testing.assertEqual(valueOf($viaLeaf), -6.0);
+    testing.assertEqual(gradOf($b), -2.0);
+}
+
+/**
+ * Checks that a folded node really is one node rather than two.
+ *
+ * The whole point of `mulc` is the node it does not allocate, so the count is
+ * worth asserting - a refactor that quietly reintroduced the leaf would still
+ * compute the right answer.
+ *
+ * @return {null}
+ */
+func testFoldingAllocatesOneNode() {
+    resetTo(0);
+    def a as int init leaf(3.0);
+    def folded as int init mulc($a, 2.0);
+    testing.assertEqual(valueOf($folded), 6.0);
+    testing.assertEqual(leaf(0.0), 2); # leaf + mulc == 2 nodes so far
+    
+    resetTo(0);
+    def b as int init leaf(3.0);
+    def viaLeaf as int init mul($b, leaf(2.0));
+    testing.assertEqual(valueOf($viaLeaf), 6.0);
+    testing.assertEqual(leaf(0.0), 3); # leaf + leaf + mul == 3
+}
+
+/**
+ * Checks the invariant that lets `backward` skip its zeroing pass.
+ *
+ * A fresh node is born with a zero gradient, and `resetTo` zeroes the prefix it
+ * keeps. If either stopped holding, `backward` would accumulate onto stale values
+ * and every gradient after the first step would be wrong.
+ *
+ * @return {null}
+ */
+func testGradientsStartZero() {
+    resetTo(0);
+    def a as int init leaf(3.0);
+    def b as int init leaf(4.0);
+    def p as int init mul($a, $b);
+    testing.assertEqual(gradOf($a), 0.0);
+    testing.assertEqual(gradOf($p), 0.0);
+
+    backward($p);
+    testing.assertEqual(gradOf($a), 4.0);
+
+    resetTo(2); # keep both leaves, drop the product
+    testing.assertEqual(gradOf($a), 0.0);
+    testing.assertEqual(gradOf($b), 0.0);
+}
+
+/**
+ * Checks that a second `backward` over one graph accumulates unless `zeroGrads`
+ * is called first.
+ *
+ * This is the cost of dropping the zeroing pass, and it is worth pinning down so
+ * the behaviour is documented by a test rather than discovered.
+ *
+ * @return {null}
+ */
+func testSecondBackwardNeedsZeroGrads() {
+    resetTo(0);
+    def a as int init leaf(3.0);
+    def b as int init leaf(4.0);
+    def p as int init mul($a, $b);
+
+    backward($p);
+    testing.assertEqual(gradOf($a), 4.0);
+
+    backward($p); # without zeroing, contributions add up
+    testing.assertEqual(gradOf($a), 8.0);
+
+    zeroGrads();
+    backward($p);
+    testing.assertEqual(gradOf($a), 4.0);
+}

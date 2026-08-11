@@ -288,3 +288,72 @@ func testInactiveReluBlocksGradient() {
     testing.assertEqual(gradOf($wi), 0.0);
     testing.assertEqual(gradOf($bi), 0.0);
 }
+
+/**
+ * Checks that weight decay matches an explicit L2 graph, parameter for parameter.
+ *
+ * `sgdStepDecay` claims to be identical to adding `alpha * sum(p^2)` to the loss
+ * and stepping. This builds both and compares, which is the only thing that makes
+ * dropping the L2 graph safe.
+ *
+ * @return {null}
+ */
+func testWeightDecayMatchesL2Graph() {
+    def alpha as float init 0.01;
+    def rate as float init 0.1;
+
+    # --- reference: the regularizer as real nodes on the tape ----------------
+    math.randSeed(11);
+    resetTo(0);
+    def refNet as Mlp init mlpNew(2, [2, 1]);
+    def refPrm as list of int init mlpParams($refNet);
+    def refInputs as list of int init [leaf(0.7), leaf(-0.4)];
+    def refOut as list of int init mlpForward($refNet, $refInputs);
+    def reg as int init leaf(0.0);
+    def r as int init 0;
+    while ($r < len($refPrm)) {
+        $reg = add($reg, powc($refPrm[$r], 2.0));
+        $r = $r + 1;
+    }
+    def refTotal as int init add($refOut[0], mulc($reg, $alpha));
+    backward($refTotal);
+    sgdStep($refPrm, $rate);
+    def expected as list of float init [];
+    $r = 0;
+    while ($r < len($refPrm)) {
+        $expected[] = valueOf($refPrm[$r]);
+        $r = $r + 1;
+    }
+
+    # --- same network and inputs, decay applied in the step instead ----------
+    math.randSeed(11);
+    resetTo(0);
+    def net as Mlp init mlpNew(2, [2, 1]);
+    def prm as list of int init mlpParams($net);
+    def inputs as list of int init [leaf(0.7), leaf(-0.4)];
+    def out as list of int init mlpForward($net, $inputs);
+    backward($out[0]);
+    sgdStepDecay($prm, $rate, $alpha);
+
+    def k as int init 0;
+    while ($k < len($prm)) {
+        testing.assertTrue(math.abs(valueOf($prm[$k]) - $expected[$k]) < 1.0e-12);
+        $k = $k + 1;
+    }
+}
+
+/**
+ * Checks that weight decay with `alpha = 0` is exactly a plain SGD step.
+ *
+ * @return {null}
+ */
+func testZeroDecayIsPlainSgd() {
+    resetTo(0);
+    def p as int init leaf(2.0);
+    def q as int init mulc($p, 3.0);
+    backward($q);
+    def before as float init valueOf($p);
+    def g as float init gradOf($p);
+    sgdStepDecay([$p], 0.5, 0.0);
+    testing.assertEqual(valueOf($p), $before - 0.5 * $g);
+}
