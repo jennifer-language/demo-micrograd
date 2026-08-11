@@ -4,11 +4,12 @@
 # pragma-jennifer-version: >=0.24.0
 
 /**
- * demo-micrograd - two demos driving the tiny autograd engine in `autograd.j`.
+ * demo-micrograd - three demos driving the tiny autograd engine in `autograd.j`.
  *
  * Demo 1 gradient-checks a scalar expression against the hand-derived chain rule.
  * Demo 2 fits `y = 2x + 1` with a single linear neuron and SGD, rebuilding the
  * graph each epoch on top of two persistent parameter leaves.
+ * Demo 3 gradient-checks the four operations v2 adds.
  *
  * Run with `jennifer run main.j`.
  *
@@ -86,3 +87,46 @@ while ($epoch < 400) {
     $epoch = $epoch + 1;
 }
 io.printf("  final:      w=%f  b=%f   (target w=2, b=1)\n", valueOf($wp), valueOf($bp));
+
+# ============================================================================
+# Demo 3 - gradient check on the four operations v2 adds.
+#   Each op is checked on its own tape: backward() zeroes every gradient and
+#   seeds a single output, so one output is differentiated at a time.
+# ============================================================================
+io.printf("\nDemo 3 - the ops v2 adds, at x = 2\n");
+
+resetTo(0);
+def xp as int init leaf(2.0);
+def cube as int init powc($xp, 3.0);
+backward($cube);
+io.printf(
+    "  x^3      = %f   d/dx = %f   (check %f)\n",
+    valueOf($cube),
+    gradOf($xp),
+    3.0 * 2.0 * 2.0);
+
+resetTo(0);
+def xl as int init leaf(2.0);
+def lg as int init logOp($xl);
+backward($lg);
+io.printf("  ln(x)    = %f   d/dx = %f   (check %f)\n", valueOf($lg), gradOf($xl), 1.0 / 2.0);
+
+resetTo(0);
+def xe as int init leaf(2.0);
+def ex as int init expOp($xe);
+backward($ex);
+io.printf("  exp(x)   = %f   d/dx = %f   (check %f)\n", valueOf($ex), gradOf($xe), valueOf($ex));
+
+# relu is checked on both sides of its kink: it passes gradient through where it
+# is active and blocks it where it is not.
+resetTo(0);
+def xr as int init leaf(2.0);
+def rp as int init reluOp($xr);
+backward($rp);
+io.printf("  relu(x)  = %f   d/dx = %f   (check %f)\n", valueOf($rp), gradOf($xr), 1.0);
+
+resetTo(0);
+def xn2 as int init leaf(-2.0);
+def rn as int init reluOp($xn2);
+backward($rn);
+io.printf("  relu(-x) = %f   d/dx = %f   (check %f)\n", valueOf($rn), gradOf($xn2), 0.0);

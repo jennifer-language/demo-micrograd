@@ -18,6 +18,9 @@
  * already in topological order - walking it in reverse index order is exactly
  * reverse-topological order, and no explicit sort is needed.
  *
+ * v2 adds four operations to v1's five - `powc`, `logOp`, `expOp`, `reluOp` - and
+ * the `Node.c` field that `powc` needs to carry a constant exponent.
+ *
  * Every function here addresses a node by its tape index, so an index outside
  * `0..len(tape)` raises a catchable out-of-range Error.
  *
@@ -37,16 +40,21 @@ use lists;
  * The operation that produced a node.
  *
  * `Leaf` is an input or a learnable parameter (no operands); `Add`, `Sub` and `Mul`
- * are binary; `Tanh` is unary. Adding a variant here leaves `backward`'s `match`
- * non-exhaustive until its backward rule is written, so an op cannot ship without
- * one.
+ * are binary; `Tanh`, `Log`, `Exp` and `Relu` are unary; `Pow` is unary in a node
+ * with a constant exponent alongside. Adding a variant here leaves `backward`'s
+ * `match` non-exhaustive until its backward rule is written, so an op cannot ship
+ * without one.
  */
 def enum Op {
     Leaf,
     Add,
     Sub,
     Mul,
-    Tanh
+    Tanh,
+    Pow,
+    Log,
+    Exp,
+    Relu
 };
 
 /**
@@ -57,13 +65,15 @@ def enum Op {
  * @field op {Op} the operation that produced this node
  * @field a {int} first operand's index into `tape`, or -1 for none
  * @field b {int} second operand's index into `tape`, or -1 for none
+ * @field c {float} the constant operand of `Pow` (the exponent); unused otherwise
  */
 def struct Node {
     data as float,
     grad as float,
     op as Op,
     a as int,
-    b as int
+    b as int,
+    c as float
 };
 
 # The arena. Every node created below is appended here; its index is its identity.
@@ -78,10 +88,11 @@ def tape as list of Node init [];
  * @param o {Op} the operation that produced it
  * @param a {int} first operand's tape index, or -1 for none
  * @param b {int} second operand's tape index, or -1 for none
+ * @param c {float} the constant operand, for the ops that take one; else 0.0
  * @return {int} the new node's index, which is its identity from here on
  */
-func node(d as float, o as Op, a as int, b as int) {
-    $tape[] = Node{data: $d, grad: 0.0, op: $o, a: $a, b: $b};
+func node(d as float, o as Op, a as int, b as int, c as float) {
+    $tape[] = Node{data: $d, grad: 0.0, op: $o, a: $a, b: $b, c: $c};
     return len($tape) - 1;
 }
 
@@ -94,7 +105,7 @@ func node(d as float, o as Op, a as int, b as int) {
  * @return {int} the new node's tape index
  */
 func leaf(x as float) {
-    return node($x, Op.Leaf, -1, -1);
+    return node($x, Op.Leaf, -1, -1, 0.0);
 }
 
 /**
@@ -105,7 +116,7 @@ func leaf(x as float) {
  * @return {int} tape index of a node holding `i + j`
  */
 func add(i as int, j as int) {
-    return node($tape[$i].data + $tape[$j].data, Op.Add, $i, $j);
+    return node($tape[$i].data + $tape[$j].data, Op.Add, $i, $j, 0.0);
 }
 
 /**
@@ -116,7 +127,7 @@ func add(i as int, j as int) {
  * @return {int} tape index of a node holding `i - j`
  */
 func sub(i as int, j as int) {
-    return node($tape[$i].data - $tape[$j].data, Op.Sub, $i, $j);
+    return node($tape[$i].data - $tape[$j].data, Op.Sub, $i, $j, 0.0);
 }
 
 /**
@@ -127,7 +138,7 @@ func sub(i as int, j as int) {
  * @return {int} tape index of a node holding `i * j`
  */
 func mul(i as int, j as int) {
-    return node($tape[$i].data * $tape[$j].data, Op.Mul, $i, $j);
+    return node($tape[$i].data * $tape[$j].data, Op.Mul, $i, $j, 0.0);
 }
 
 /**
@@ -139,7 +150,63 @@ func mul(i as int, j as int) {
  * @return {int} tape index of a node holding `tanh(i)`
  */
 func tanhOp(i as int) {
-    return node(math.tanh($tape[$i].data), Op.Tanh, $i, -1);
+    return node(math.tanh($tape[$i].data), Op.Tanh, $i, -1, 0.0);
+}
+
+/**
+ * Raises a node to a constant power.
+ *
+ * The exponent is a plain `float` kept in `Node.c`, not a node, so no gradient
+ * flows to it - the same restriction micrograd puts on `__pow__`. A node exponent
+ * would need `d/dy x^y = x^y * ln(x)`, which is undefined for `x <= 0`.
+ *
+ * @param i {int} base's tape index
+ * @param k {float} the constant exponent
+ * @return {int} tape index of a node holding `i ** k`
+ * @throws {Error} if `i ** k` is undefined (e.g. a negative base to a fractional
+ *   exponent) or overflows to a non-finite value
+ */
+func powc(i as int, k as float) {
+    return node(math.pow($tape[$i].data, $k), Op.Pow, $i, -1, $k);
+}
+
+/**
+ * Takes the natural logarithm of a node.
+ *
+ * Named `logOp` rather than `ln` so it does not collide with `math.ln`.
+ *
+ * @param i {int} operand's tape index
+ * @return {int} tape index of a node holding `ln(i)`
+ * @throws {Error} if the operand is not positive
+ */
+func logOp(i as int) {
+    return node(math.ln($tape[$i].data), Op.Log, $i, -1, 0.0);
+}
+
+/**
+ * Exponentiates a node.
+ *
+ * Named `expOp` rather than `exp` so it does not collide with `math.exp`.
+ *
+ * @param i {int} operand's tape index
+ * @return {int} tape index of a node holding `exp(i)`
+ * @throws {Error} if the result overflows to a non-finite value
+ */
+func expOp(i as int) {
+    return node(math.exp($tape[$i].data), Op.Exp, $i, -1, 0.0);
+}
+
+/**
+ * Applies the rectifier `max(0, x)` to a node.
+ *
+ * Kinked at 0, where the derivative does not exist; by the usual convention the
+ * backward rule passes nothing through at exactly 0.
+ *
+ * @param i {int} operand's tape index
+ * @return {int} tape index of a node holding `max(0, i)`
+ */
+func reluOp(i as int) {
+    return node(math.max(0.0, $tape[$i].data), Op.Relu, $i, -1, 0.0);
 }
 
 # --- backward: one reverse pass, dispatching on the op ------------------------
@@ -199,6 +266,25 @@ func backward(out as int) {
             when Tanh {
                 # d/dx tanh(x) = 1 - tanh(x)^2, and n.data == tanh(operand)
                 accum($n.a, (1.0 - $n.data * $n.data) * $n.grad);
+            }
+            when Pow {
+                # d/dx x^c = c * x^(c-1); the exponent is a constant, so it gets
+                # no gradient of its own
+                accum($n.a, $n.c * math.pow($tape[$n.a].data, $n.c - 1.0) * $n.grad);
+            }
+            when Log {
+                # d/dx ln(x) = 1/x
+                accum($n.a, (1.0 / $tape[$n.a].data) * $n.grad);
+            }
+            when Exp {
+                # d/dx exp(x) = exp(x), and n.data == exp(operand)
+                accum($n.a, $n.data * $n.grad);
+            }
+            when Relu {
+                # the rectifier passes gradient through only where it is active
+                if ($tape[$n.a].data > 0.0) {
+                    accum($n.a, $n.grad);
+                }
             }
         }
         $i = $i - 1;

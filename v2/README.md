@@ -1,94 +1,69 @@
-# demo-micrograd v1 - the minimal engine
+# demo-micrograd v2 - more ops
 
-The first edition: a scalar reverse-mode autodiff engine with five operations and
-nothing else. Start here.
+v1 with four more operations: `powc`, `logOp`, `expOp`, `reluOp`. The engine's
+shape does not change - this edition is about what it costs to add an operation to
+a tape design, which is exactly one forward function and one `match` arm.
 
-Part of [demo-micrograd](../README.md); see the root README for the other
-editions.
+Part of [demo-micrograd](../README.md). Read [v1](../v1/) first; the diff is the
+lesson:
 
-```
-$ jennifer run main.j
-Demo 1 - loss = tanh(x*w + b)   [x=2, w=-3, b=1]
-  loss     = -0.999909
-  dloss/dx = -0.000545   (check -0.000545)
-  ...
-Demo 2 - fit y = 2x + 1 with SGD
-  epoch 0:   loss=164.000000  w=0.700000  b=0.240000
-  ...
-  final:      w=2.008823  b=0.974060   (target w=2, b=1)
+```sh
+git diff --no-index ../v1/autograd.j autograd.j
 ```
 
-## Why it is not a straight port
+## What changed
 
-micrograd's elegance comes from two things Jennifer deliberately does **not** have:
+**Four ops, four backward rules.**
 
-- **Closures** - each micrograd `Value` stores a `_backward` closure capturing its
-  operands. Jennifer's `func` is a handle to a top-level method with no capture.
-- **Shared mutable objects** - micrograd's graph is a DAG of shared `Value` nodes
-  that accumulate gradient through every path. Jennifer has **value semantics**:
-  structs and lists are copied on assignment, so a node cannot be shared and mutated
-  from two places.
+| Forward             | Value          | Backward rule                        |
+| ------------------- | -------------- | ------------------------------------ |
+| `powc(i, k)`        | `i ** k`       | `k * x^(k-1) * grad`                 |
+| `logOp(i)`          | `ln(i)`        | `(1/x) * grad`                       |
+| `expOp(i)`          | `exp(i)`       | `n.data * grad` (reuses the forward value) |
+| `reluOp(i)`         | `max(0, i)`    | `grad` where `x > 0`, nothing elsewhere |
 
-So this engine uses the design real autodiff libraries reach for when they cannot
-(or do not want to) rely on shared references: a **flat arena / tape**.
+**One new field.** `Node` gains `c as float`, and `node()` a fifth parameter. Only
+`Pow` uses it, to hold the exponent.
 
-## The design
+That field is the interesting part. `powc` takes a plain `float`, not a node, so
+**no gradient flows to the exponent** - the same restriction micrograd puts on
+`__pow__`. A node exponent would need
 
-Everything lives in one global list, `tape`. A value is a `Node`; it refers to its
-operands by **integer index**, never by a struct reference:
-
-```jennifer
-def enum Op { Leaf, Add, Sub, Mul, Tanh };
-
-def struct Node { data as float, grad as float, op as Op, a as int, b as int };
-
-def tape as list of Node init [];
+```
+d/dy x^y = x^y * ln(x)
 ```
 
-- **Forward** appends nodes (`leaf`, `add`, `mul`, `tanhOp`, ...). Each op reads its
-  operands' `data` out of the tape and records `(op, a, b)`.
-- **Backward** is a single reverse pass. The trick: a node is always appended
-  *after* its operands, so the tape is already in topological order - iterating it
-  from the last index to the first **is** reverse-topological order, with no sort.
-  Each node's gradient is pushed to its operands with a `match` on the op:
+which is undefined for `x <= 0`, so a general power op would have to either reject
+half its inputs or return a non-finite value. Jennifer errors on non-finite float
+results rather than producing `NaN`, so the restriction is not optional here; it is
+the design.
 
-  ```jennifer
-  match ($n.op) {
-      when Mul {
-          accum($n.a, $tape[$n.b].data * $n.grad);
-          accum($n.b, $tape[$n.a].data * $n.grad);
-      }
-      when Tanh { accum($n.a, (1.0 - $n.data * $n.data) * $n.grad); }
-      ...
-  }
-  ```
+**`relu` is kinked**, and its derivative at exactly 0 does not exist. The backward
+rule passes nothing through there, matching micrograd's `(out.data > 0) * out.grad`.
+`testReluAtZero` pins that convention down so a later refactor cannot quietly
+change it.
 
-That is the whole idea: **an op enum + a tape replaces the closure per node, and
-integer indices replace shared references.** `match`'s exhaustiveness check even
-guarantees every op has a backward rule.
+## What did not change
 
-Two Jennifer facts make it ergonomic: a top-level method can mutate a program
-global in place (so the ops append to `tape` directly), and a chained lvalue
-`$tape[i].grad = $tape[i].grad + g` accumulates gradient by index.
+`backward` still walks the tape once in reverse index order, with no sort. Adding
+four ops did not touch the traversal at all - only the `match` inside it, which the
+exhaustiveness check forces you to extend. Comment out any one of the four new arms
+and the file stops compiling; that is the property worth taking away from this
+edition.
 
-A visual explanation of the micrograd algorithm can be found at
-https://lxb12123.github.io/microgpt-3d-tutorial/02-autograd/.
+Demos 1 and 2 produce byte-identical output to v1.
 
 ## Files
 
 | File              | What                                                                  |
 | ----------------- | --------------------------------------------------------------------- |
-| `autograd.j`      | the engine (arena, ops, `backward`, `sgd`) - `include`d, not imported |
-| `main.j`          | Demo 1 (gradient check) + Demo 2 (fit a line with SGD)                |
-| `autograd_test.j` | a `jennifer test` overlay                                             |
-
-`autograd.j` is `include`d (a textual splice) rather than `import`ed as a module,
-because a module top level is declarations-only - it cannot hold the mutable global
-`tape` the arena needs.
+| `autograd.j`      | the engine - now nine ops                                             |
+| `main.j`          | Demo 1 (gradient check) + Demo 2 (fit a line) + Demo 3 (the new ops)  |
+| `autograd_test.j` | a `jennifer test` overlay - 12 tests                                  |
 
 ## Run it
 
 ```sh
-jennifer run main.j             # the two demos
+jennifer run main.j             # the three demos
 jennifer test autograd_test.j   # the gradient-check tests
 ```

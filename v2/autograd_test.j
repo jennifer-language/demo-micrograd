@@ -83,3 +83,132 @@ func testTanhGrad() {
     def t as float init valueOf($yi);
     testing.assertEqual(gradOf($xi), 1.0 - $t * $t);
 }
+
+/**
+ * Checks the power rule: d/dx x^3 = 3x^2.
+ *
+ * @return {null}
+ */
+func testPowGrad() {
+    resetTo(0);
+    def xi as int init leaf(2.0);
+    def yi as int init powc($xi, 3.0);
+    backward($yi);
+    testing.assertEqual(valueOf($yi), 8.0);
+    testing.assertEqual(gradOf($xi), 12.0); # 3 * 2^2
+}
+
+/**
+ * Checks that a negative exponent differentiates correctly: d/dx x^-1 = -1/x^2.
+ *
+ * @return {null}
+ */
+func testPowNegativeExponent() {
+    resetTo(0);
+    def xi as int init leaf(4.0);
+    def yi as int init powc($xi, -1.0);
+    backward($yi);
+    testing.assertEqual(valueOf($yi), 0.25);
+    testing.assertEqual(gradOf($xi), -0.0625); # -1 / 4^2
+}
+
+/**
+ * Checks logarithm backprop: d/dx ln(x) = 1/x.
+ *
+ * @return {null}
+ */
+func testLogGrad() {
+    resetTo(0);
+    def xi as int init leaf(4.0);
+    def yi as int init logOp($xi);
+    backward($yi);
+    testing.assertEqual(gradOf($xi), 0.25);
+}
+
+/**
+ * Checks exponential backprop: d/dx exp(x) = exp(x).
+ *
+ * @return {null}
+ */
+func testExpGrad() {
+    resetTo(0);
+    def xi as int init leaf(1.5);
+    def yi as int init expOp($xi);
+    backward($yi);
+    testing.assertEqual(gradOf($xi), valueOf($yi));
+}
+
+/**
+ * Checks that `ln` and `exp` invert each other, forward and backward.
+ *
+ * `ln(exp(x)) == x`, so the gradient through the pair must come back as 1. Both
+ * checks carry a tolerance: a transcendental round trip is not required to land
+ * on the exact bit pattern, and `testing` has no approximate assertion.
+ *
+ * @return {null}
+ */
+func testExpLogRoundTrip() {
+    resetTo(0);
+    def xi as int init leaf(0.75);
+    def yi as int init logOp(expOp($xi));
+    backward($yi);
+    testing.assertTrue(math.abs(valueOf($yi) - 0.75) < 1.0e-12);
+    testing.assertTrue(math.abs(gradOf($xi) - 1.0) < 1.0e-12);
+}
+
+/**
+ * Checks the rectifier on both sides of its kink.
+ *
+ * Active (x > 0) passes the gradient through unchanged; inactive (x < 0) blocks
+ * it, and the node's own value is 0.
+ *
+ * @return {null}
+ */
+func testReluGrad() {
+    resetTo(0);
+    def pos as int init leaf(3.0);
+    def rp as int init reluOp($pos);
+    backward($rp);
+    testing.assertEqual(valueOf($rp), 3.0);
+    testing.assertEqual(gradOf($pos), 1.0);
+
+    resetTo(0);
+    def neg as int init leaf(-3.0);
+    def rn as int init reluOp($neg);
+    backward($rn);
+    testing.assertEqual(valueOf($rn), 0.0);
+    testing.assertEqual(gradOf($neg), 0.0);
+}
+
+/**
+ * Checks that relu blocks the gradient at exactly 0, its undefined point.
+ *
+ * The convention here matches micrograd's `(out.data > 0) * out.grad`.
+ *
+ * @return {null}
+ */
+func testReluAtZero() {
+    resetTo(0);
+    def zero as int init leaf(0.0);
+    def r as int init reluOp($zero);
+    backward($r);
+    testing.assertEqual(valueOf($r), 0.0);
+    testing.assertEqual(gradOf($zero), 0.0);
+}
+
+/**
+ * Checks the new ops composed with the old ones, through a shared node.
+ *
+ * `f = relu(x) * ln(x)` at x = e reaches x by two paths, so the gradients must
+ * add: `d/dx = ln(x) + relu(x)/x`, which at x = e is `1 + 1 = 2`.
+ *
+ * @return {null}
+ */
+func testMixedOpsAccumulate() {
+    resetTo(0);
+    def xi as int init leaf(math.E);
+    def f as int init mul(reluOp($xi), logOp($xi));
+    backward($f);
+    testing.assertTrue(math.abs(valueOf($f) - math.E) < 1.0e-12);
+    testing.assertTrue(math.abs(gradOf($xi) - 2.0) < 1.0e-12);
+}
