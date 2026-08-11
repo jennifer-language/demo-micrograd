@@ -203,3 +203,88 @@ func testTrainingReducesLoss() {
     }
     testing.assertTrue($last < $first);
 }
+
+/**
+ * Checks each activation against its definition, on one hand-built neuron.
+ *
+ * The sum is `2*(-3) + 0.5 = -5.5`, chosen negative so relu has something to
+ * clamp.
+ *
+ * @return {null}
+ */
+func testActivations() {
+    resetTo(0);
+    def wi as int init leaf(2.0);
+    def bi as int init leaf(0.5);
+    def n as Neuron init Neuron{w: [$wi], b: $bi};
+    def xi as int init leaf(-3.0);
+
+    testing.assertEqual(valueOf(neuronForwardAct($n, [$xi], Act.Linear)), -5.5);
+    testing.assertEqual(valueOf(neuronForwardAct($n, [$xi], Act.Relu)), 0.0);
+    testing.assertEqual(valueOf(neuronForwardAct($n, [$xi], Act.Tanh)), math.tanh(-5.5));
+    testing.assertEqual(valueOf(neuronSum($n, [$xi])), -5.5);
+}
+
+/**
+ * Checks that the classifier builder uses relu hidden layers and a linear output.
+ *
+ * @return {null}
+ */
+func testClassifierLayerActivations() {
+    resetTo(0);
+    def net as Mlp init mlpNewClassifier(2, [3, 3, 1]);
+    testing.assertTrue($net.layers[0].act == Act.Relu);
+    testing.assertTrue($net.layers[1].act == Act.Relu);
+    testing.assertTrue($net.layers[2].act == Act.Linear);
+}
+
+/**
+ * Checks that `mlpNew` is still tanh everywhere, as it was in v3.
+ *
+ * @return {null}
+ */
+func testMlpNewStaysAllTanh() {
+    resetTo(0);
+    def net as Mlp init mlpNew(2, [3, 1]);
+    testing.assertTrue($net.layers[0].act == Act.Tanh);
+    testing.assertTrue($net.layers[1].act == Act.Tanh);
+}
+
+/**
+ * Checks the reason the output layer is linear: its score is unbounded.
+ *
+ * A margin loss needs `y * score` to be able to exceed 1. A tanh output cannot
+ * reach 1 at all, so the same network could never drive the margin to zero.
+ *
+ * @return {null}
+ */
+func testLinearOutputIsUnbounded() {
+    resetTo(0);
+    def wi as int init leaf(5.0);
+    def bi as int init leaf(0.0);
+    def n as Neuron init Neuron{w: [$wi], b: $bi};
+    def xi as int init leaf(2.0);
+    testing.assertEqual(valueOf(neuronForwardAct($n, [$xi], Act.Linear)), 10.0);
+    testing.assertTrue(valueOf(neuronForwardAct($n, [$xi], Act.Tanh)) < 1.0);
+}
+
+/**
+ * Checks that relu blocks the gradient through an inactive unit in a network.
+ *
+ * A neuron whose sum is negative must leave its weights with zero gradient - the
+ * dead-unit behaviour that makes relu networks train differently from tanh ones.
+ *
+ * @return {null}
+ */
+func testInactiveReluBlocksGradient() {
+    resetTo(0);
+    def wi as int init leaf(-2.0);
+    def bi as int init leaf(0.0);
+    def n as Neuron init Neuron{w: [$wi], b: $bi};
+    def xi as int init leaf(3.0);
+    def out as int init neuronForwardAct($n, [$xi], Act.Relu);
+    backward($out);
+    testing.assertEqual(valueOf($out), 0.0);
+    testing.assertEqual(gradOf($wi), 0.0);
+    testing.assertEqual(gradOf($bi), 0.0);
+}

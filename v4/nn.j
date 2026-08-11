@@ -32,7 +32,19 @@ include "autograd.j";
 use math;
 
 /**
- * One neuron: `tanh(sum(w_i * x_i) + b)`.
+ * The nonlinearity a layer applies to `sum(w_i * x_i) + b`.
+ *
+ * `Linear` applies none, which is what an output layer wants when the loss needs
+ * an unbounded score - a `Tanh` output can never reach a margin of 1.
+ */
+def enum Act {
+    Tanh,
+    Relu,
+    Linear
+};
+
+/**
+ * One neuron: `act(sum(w_i * x_i) + b)`.
  *
  * @field w {list of int} tape indices of the weights, one per input
  * @field b {int} tape index of the bias
@@ -43,12 +55,15 @@ def struct Neuron {
 };
 
 /**
- * A fully connected layer: a list of neurons over the same inputs.
+ * A fully connected layer: a list of neurons over the same inputs, sharing one
+ * activation.
  *
  * @field neurons {list of Neuron} the layer's neurons, in output order
+ * @field act {Act} the nonlinearity applied to every neuron's sum
  */
 def struct Layer {
-    neurons as list of Neuron
+    neurons as list of Neuron,
+    act as Act
 };
 
 /**
@@ -86,24 +101,25 @@ func neuronNew(nin as int) {
  *
  * @param nin {int} inputs per neuron
  * @param nout {int} how many neurons the layer has
+ * @param act {Act} the nonlinearity every neuron in the layer applies
  * @return {Layer} the new layer
  */
-func layerNew(nin as int, nout as int) {
+func layerNew(nin as int, nout as int, act as Act) {
     def ns as list of Neuron init [];
     def k as int init 0;
     while ($k < $nout) {
         $ns[] = neuronNew($nin);
         $k = $k + 1;
     }
-    return Layer{neurons: $ns};
+    return Layer{neurons: $ns, act: $act};
 }
 
 /**
- * Creates an MLP.
+ * Creates an all-tanh MLP.
  *
- * `mlpNew(3, [4, 4, 1])` is micrograd's demo network: three inputs, two hidden
- * layers of four neurons, one output. Call this before building anything else, so
- * the parameters occupy the leading tape indices.
+ * `mlpNew(3, [4, 4, 1])` is micrograd's first demo network: three inputs, two
+ * hidden layers of four neurons, one output. Call this before building anything
+ * else, so the parameters occupy the leading tape indices.
  *
  * @param nin {int} how many inputs the network takes
  * @param sizes {list of int} neuron count per layer, input side first
@@ -114,7 +130,35 @@ func mlpNew(nin as int, sizes as list of int) {
     def prev as int init $nin;
     def k as int init 0;
     while ($k < len($sizes)) {
-        $ls[] = layerNew($prev, $sizes[$k]);
+        $ls[] = layerNew($prev, $sizes[$k], Act.Tanh);
+        $prev = $sizes[$k];
+        $k = $k + 1;
+    }
+    return Mlp{layers: $ls};
+}
+
+/**
+ * Creates a classifier MLP: relu hidden layers, a linear output layer.
+ *
+ * The shape micrograd's two-moons demo uses. The output layer is `Linear` on
+ * purpose - the margin loss wants a score that can exceed 1 in either direction,
+ * which a `Tanh` output could never produce.
+ *
+ * @param nin {int} how many inputs the network takes
+ * @param sizes {list of int} neuron count per layer, input side first; the last
+ *   entry is the output layer
+ * @return {Mlp} the new network
+ */
+func mlpNewClassifier(nin as int, sizes as list of int) {
+    def ls as list of Layer init [];
+    def prev as int init $nin;
+    def k as int init 0;
+    while ($k < len($sizes)) {
+        def a as Act init Act.Relu;
+        if ($k == len($sizes) - 1) {
+            $a = Act.Linear;
+        }
+        $ls[] = layerNew($prev, $sizes[$k], $a);
         $prev = $sizes[$k];
         $k = $k + 1;
     }
@@ -124,24 +168,56 @@ func mlpNew(nin as int, sizes as list of int) {
 # --- the forward pass: builds graph, returns tape indices ---------------------
 
 /**
- * Runs one neuron over its inputs.
+ * Runs one neuron over its inputs, without the activation.
+ *
+ * @param n {Neuron} the neuron
+ * @param xs {list of int} tape indices of the inputs, one per weight
+ * @return {int} tape index of `sum(w_i * x_i) + b`
+ */
+func neuronSum(n as Neuron, xs as list of int) {
+    def s as int init $n.b;
+    def k as int init 0;
+    while ($k < len($n.w)) {
+        $s = add($s, mul($n.w[$k], $xs[$k]));
+        $k = $k + 1;
+    }
+    return $s;
+}
+
+/**
+ * Runs one neuron over its inputs and applies an activation.
+ *
+ * @param n {Neuron} the neuron
+ * @param xs {list of int} tape indices of the inputs, one per weight
+ * @param act {Act} the nonlinearity to apply
+ * @return {int} tape index of `act(sum(w_i * x_i) + b)`
+ */
+func neuronForwardAct(n as Neuron, xs as list of int, act as Act) {
+    def s as int init neuronSum($n, $xs);
+    match ($act) {
+        when Tanh { return tanhOp($s); }
+        when Relu { return reluOp($s); }
+        when Linear { return $s; }
+    }
+    return $s;
+}
+
+/**
+ * Runs one neuron with a tanh activation.
+ *
+ * Kept for the v3 demos, which predate layer activations.
  *
  * @param n {Neuron} the neuron
  * @param xs {list of int} tape indices of the inputs, one per weight
  * @return {int} tape index of `tanh(sum(w_i * x_i) + b)`
  */
 func neuronForward(n as Neuron, xs as list of int) {
-    def act as int init $n.b;
-    def k as int init 0;
-    while ($k < len($n.w)) {
-        $act = add($act, mul($n.w[$k], $xs[$k]));
-        $k = $k + 1;
-    }
-    return tanhOp($act);
+    return neuronForwardAct($n, $xs, Act.Tanh);
 }
 
 /**
- * Runs every neuron in a layer over the same inputs.
+ * Runs every neuron in a layer over the same inputs, applying the layer's
+ * activation.
  *
  * @param l {Layer} the layer
  * @param xs {list of int} tape indices of the inputs
@@ -151,7 +227,7 @@ func layerForward(l as Layer, xs as list of int) {
     def outs as list of int init [];
     def k as int init 0;
     while ($k < len($l.neurons)) {
-        $outs[] = neuronForward($l.neurons[$k], $xs);
+        $outs[] = neuronForwardAct($l.neurons[$k], $xs, $l.act);
         $k = $k + 1;
     }
     return $outs;
