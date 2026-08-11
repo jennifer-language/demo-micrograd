@@ -1,69 +1,108 @@
-# demo-micrograd v2 - more ops
+# demo-micrograd v3 - a neuron and an MLP
 
-v1 with four more operations: `powc`, `logOp`, `expOp`, `reluOp`. The engine's
-shape does not change - this edition is about what it costs to add an operation to
-a tape design, which is exactly one forward function and one `match` arm.
+micrograd's `nn.py`: a neuron is `tanh(sum(w_i * x_i) + b)`, a layer is a list of
+neurons, and a stack of layers is an MLP. The finale trains a 3 -> 4 -> 4 -> 1
+network on the four examples from Karpathy's demo.
 
-Part of [demo-micrograd](../README.md). Read [v1](../v1/) first; the diff is the
-lesson:
+Part of [demo-micrograd](../README.md). Read [v2](../v2/) first.
+
+**The engine did not change.** `autograd.j` is byte-identical to v2:
 
 ```sh
-git diff --no-index ../v1/autograd.j autograd.j
+diff ../v2/autograd.j autograd.j && echo "identical"
 ```
 
-## What changed
+That is the point of this edition. A tape that knows about five operations and
+nothing else turns out to be all a neural network needs; the network lives
+entirely in a new file on top of it.
 
-**Four ops, four backward rules.**
+## The design
 
-| Forward             | Value          | Backward rule                        |
-| ------------------- | -------------- | ------------------------------------ |
-| `powc(i, k)`        | `i ** k`       | `k * x^(k-1) * grad`                 |
-| `logOp(i)`          | `ln(i)`        | `(1/x) * grad`                       |
-| `expOp(i)`          | `exp(i)`       | `n.data * grad` (reuses the forward value) |
-| `reluOp(i)`         | `max(0, i)`    | `grad` where `x > 0`, nothing elsewhere |
+`nn.j` holds three structs, and none of them holds a number:
 
-**One new field.** `Node` gains `c as float`, and `node()` a fifth parameter. Only
-`Pow` uses it, to hold the exponent.
-
-That field is the interesting part. `powc` takes a plain `float`, not a node, so
-**no gradient flows to the exponent** - the same restriction micrograd puts on
-`__pow__`. A node exponent would need
-
-```
-d/dy x^y = x^y * ln(x)
+```jennifer
+def struct Neuron { w as list of int, b as int };   # tape indices
+def struct Layer  { neurons as list of Neuron };
+def struct Mlp    { layers as list of Layer };
 ```
 
-which is undefined for `x <= 0`, so a general power op would have to either reject
-half its inputs or return a non-finite value. Jennifer errors on non-finite float
-results rather than producing `NaN`, so the restriction is not optional here; it is
-the design.
+A `Neuron` is a bundle of **tape indices**. The values live in `tape`, so value
+semantics stop being a problem: copying a `Neuron` copies a few ints, and the copy
+still addresses the same nodes. This is the same trick as v1's `Node.a` / `Node.b`,
+one level up.
 
-**`relu` is kinked**, and its derivative at exactly 0 does not exist. The backward
-rule passes nothing through there, matching micrograd's `(out.data > 0) * out.grad`.
-`testReluAtZero` pins that convention down so a later refactor cannot quietly
-change it.
+The forward pass returns indices too - `mlpForward` hands back a `list of int`, not
+a list of floats - so its output can be fed straight into `sub`, `powc` and the
+rest to build a loss.
 
-## What did not change
+## The training loop
 
-`backward` still walks the tape once in reverse index order, with no sort. Adding
-four ops did not touch the traversal at all - only the `match` inside it, which the
-exhaustiveness check forces you to extend. Comment out any one of the four new arms
-and the file stops compiling; that is the property worth taking away from this
-edition.
+The parameters are the **leading leaves** of the tape. `mlpNew` is called before
+anything else exists, so it lays down parameter nodes at indices `0 .. P-1`, and
+every step is then:
 
-Demos 1 and 2 produce byte-identical output to v1.
+```jennifer
+resetTo($numParams);      # drop last step's graph, keep the parameters
+... forward, build the loss ...
+backward($total);
+sgdStep($params, $rate);
+```
+
+`testParamsAreTheLeadingNodes` pins that invariant down: build a network and the
+tape must contain the parameters and nothing else. If construction ever appended a
+scratch node, `resetTo(numParams)` would start truncating live parameters instead
+of the graph, and the failure would look like a mysteriously bad optimizer rather
+than a layout bug.
+
+The tape is rebuilt from scratch every epoch - 362 nodes for this network - and
+never grows across the run. `mlp.j` prints the node count so you can watch it stay
+flat.
+
+## Two Jennifer details worth knowing
+
+**`include` has no include guard.** `mlp.j` includes `nn.j`, and `nn.j` includes
+`autograd.j`. Including *both* `nn.j` and `autograd.j` from one program would
+splice the engine in twice and fail on duplicate definitions. So a program includes
+either the engine or the network layer, never both.
+
+**A splice is one namespace.** Because `include` is textual, `nn.j`'s parameter
+names and `mlp.j`'s globals share a scope, and a method may not shadow a global.
+`nn.j` uses the good names (`xs`, `ps`, `lr`) for its parameters, so the demo
+renames its own globals to `samples`, `params`, `rate`. It reads as a small
+courtesy in the demo; it is really the splice model showing through.
 
 ## Files
 
 | File              | What                                                                  |
 | ----------------- | --------------------------------------------------------------------- |
-| `autograd.j`      | the engine - now nine ops                                             |
-| `main.j`          | Demo 1 (gradient check) + Demo 2 (fit a line) + Demo 3 (the new ops)  |
-| `autograd_test.j` | a `jennifer test` overlay - 12 tests                                  |
+| `autograd.j`      | the engine - unchanged from v2                                        |
+| `nn.j`            | neuron / layer / MLP; includes the engine                             |
+| `main.j`          | the engine demos - unchanged from v2                                  |
+| `mlp.j`           | the finale: train the 3 -> 4 -> 4 -> 1 network                        |
+| `autograd_test.j` | engine tests - unchanged from v2 (12 tests)                           |
+| `nn_test.j`       | network tests (8 tests)                                               |
 
 ## Run it
 
 ```sh
-jennifer run main.j             # the three demos
-jennifer test autograd_test.j   # the gradient-check tests
+jennifer run main.j             # the engine demos
+jennifer run mlp.j              # train the MLP
+
+jennifer test autograd_test.j   # engine tests
+jennifer test nn_test.j         # network tests
 ```
+
+```
+$ jennifer run mlp.j
+MLP 3 -> 4 -> 4 -> 1 with 41 parameters
+  epoch 0: loss=5.038039  (tape: 362 nodes)
+  epoch 20: loss=0.048104  (tape: 362 nodes)
+  ...
+predictions (target in brackets)
+  0.966672   [1.0]
+  -0.974074  [-1.0]
+  -0.946394  [-1.0]
+  0.949201   [1.0]
+```
+
+The run is seeded with `math.randSeed(1)`, so those numbers are reproducible.
