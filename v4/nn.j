@@ -1,0 +1,223 @@
+# SPDX-License-Identifier: MIT
+# SPDX-FileCopyrightText: Copyright (C) 2026 mplx <jennifer@mplx.dev>
+# pragma-jennifer-version: >=0.24.0
+
+/**
+ * A neuron, a layer and an MLP on top of the tape engine in `autograd.j`.
+ *
+ * micrograd's `nn.py`, adapted to the arena design. The structs here hold **tape
+ * indices**, never values: a `Neuron` is a list of weight indices plus a bias
+ * index, and the numbers themselves live in `tape`. That is what makes value
+ * semantics harmless - copying a `Neuron` copies a handful of ints, and both
+ * copies still address the same nodes.
+ *
+ * The parameters are the leading leaves of the tape, so an MLP must be built
+ * **before any other node exists**. A training step is then:
+ *
+ *     resetTo(numParams);   # drop last step's graph, keep the parameters
+ *     ... build the loss ...
+ *     backward(loss);
+ *     ... sgd(p, lr) for each parameter ...
+ *
+ * Includes `autograd.j`, so a program includes this file *instead of* the engine,
+ * not as well as it - `include` is a textual splice with no include guard.
+ *
+ * @module nn
+ * @author mplx <jennifer@mplx.dev>
+ * @license MIT
+ * @see autograd.j
+ */
+
+include "autograd.j";
+use math;
+
+/**
+ * One neuron: `tanh(sum(w_i * x_i) + b)`.
+ *
+ * @field w {list of int} tape indices of the weights, one per input
+ * @field b {int} tape index of the bias
+ */
+def struct Neuron {
+    w as list of int,
+    b as int
+};
+
+/**
+ * A fully connected layer: a list of neurons over the same inputs.
+ *
+ * @field neurons {list of Neuron} the layer's neurons, in output order
+ */
+def struct Layer {
+    neurons as list of Neuron
+};
+
+/**
+ * A multi-layer perceptron: layers applied in order.
+ *
+ * @field layers {list of Layer} the layers, input side first
+ */
+def struct Mlp {
+    layers as list of Layer
+};
+
+# --- construction: every call here appends parameter leaves to the tape --------
+
+/**
+ * Creates a neuron with `nin` weights, each a fresh leaf.
+ *
+ * Weights and the bias start uniform in `[-1, 1)`, as in micrograd. Seed with
+ * `math.randSeed` first if the run needs to be reproducible.
+ *
+ * @param nin {int} how many inputs the neuron takes
+ * @return {Neuron} a neuron whose parameters are the nodes just appended
+ */
+func neuronNew(nin as int) {
+    def w as list of int init [];
+    def k as int init 0;
+    while ($k < $nin) {
+        $w[] = leaf(math.rand() * 2.0 - 1.0);
+        $k = $k + 1;
+    }
+    return Neuron{w: $w, b: leaf(math.rand() * 2.0 - 1.0)};
+}
+
+/**
+ * Creates a layer of `nout` neurons, each taking `nin` inputs.
+ *
+ * @param nin {int} inputs per neuron
+ * @param nout {int} how many neurons the layer has
+ * @return {Layer} the new layer
+ */
+func layerNew(nin as int, nout as int) {
+    def ns as list of Neuron init [];
+    def k as int init 0;
+    while ($k < $nout) {
+        $ns[] = neuronNew($nin);
+        $k = $k + 1;
+    }
+    return Layer{neurons: $ns};
+}
+
+/**
+ * Creates an MLP.
+ *
+ * `mlpNew(3, [4, 4, 1])` is micrograd's demo network: three inputs, two hidden
+ * layers of four neurons, one output. Call this before building anything else, so
+ * the parameters occupy the leading tape indices.
+ *
+ * @param nin {int} how many inputs the network takes
+ * @param sizes {list of int} neuron count per layer, input side first
+ * @return {Mlp} the new network
+ */
+func mlpNew(nin as int, sizes as list of int) {
+    def ls as list of Layer init [];
+    def prev as int init $nin;
+    def k as int init 0;
+    while ($k < len($sizes)) {
+        $ls[] = layerNew($prev, $sizes[$k]);
+        $prev = $sizes[$k];
+        $k = $k + 1;
+    }
+    return Mlp{layers: $ls};
+}
+
+# --- the forward pass: builds graph, returns tape indices ---------------------
+
+/**
+ * Runs one neuron over its inputs.
+ *
+ * @param n {Neuron} the neuron
+ * @param xs {list of int} tape indices of the inputs, one per weight
+ * @return {int} tape index of `tanh(sum(w_i * x_i) + b)`
+ */
+func neuronForward(n as Neuron, xs as list of int) {
+    def act as int init $n.b;
+    def k as int init 0;
+    while ($k < len($n.w)) {
+        $act = add($act, mul($n.w[$k], $xs[$k]));
+        $k = $k + 1;
+    }
+    return tanhOp($act);
+}
+
+/**
+ * Runs every neuron in a layer over the same inputs.
+ *
+ * @param l {Layer} the layer
+ * @param xs {list of int} tape indices of the inputs
+ * @return {list of int} tape indices of the layer's outputs
+ */
+func layerForward(l as Layer, xs as list of int) {
+    def outs as list of int init [];
+    def k as int init 0;
+    while ($k < len($l.neurons)) {
+        $outs[] = neuronForward($l.neurons[$k], $xs);
+        $k = $k + 1;
+    }
+    return $outs;
+}
+
+/**
+ * Runs the network: each layer's outputs are the next layer's inputs.
+ *
+ * @param m {Mlp} the network
+ * @param xs {list of int} tape indices of the inputs
+ * @return {list of int} tape indices of the final layer's outputs
+ */
+func mlpForward(m as Mlp, xs as list of int) {
+    def cur as list of int init $xs;
+    def k as int init 0;
+    while ($k < len($m.layers)) {
+        $cur = layerForward($m.layers[$k], $cur);
+        $k = $k + 1;
+    }
+    return $cur;
+}
+
+# --- parameters ---------------------------------------------------------------
+
+/**
+ * Collects every parameter index in the network.
+ *
+ * Because construction appends nothing but parameters, the result is exactly
+ * `0 .. len(result)`, in order - but collecting it explicitly keeps the training
+ * loop honest about what it is updating, and mirrors micrograd's `parameters()`.
+ *
+ * @param m {Mlp} the network
+ * @return {list of int} tape indices of every weight and bias
+ */
+func mlpParams(m as Mlp) {
+    def ps as list of int init [];
+    def li as int init 0;
+    while ($li < len($m.layers)) {
+        def l as Layer init $m.layers[$li];
+        def ni as int init 0;
+        while ($ni < len($l.neurons)) {
+            def n as Neuron init $l.neurons[$ni];
+            def wi as int init 0;
+            while ($wi < len($n.w)) {
+                $ps[] = $n.w[$wi];
+                $wi = $wi + 1;
+            }
+            $ps[] = $n.b;
+            $ni = $ni + 1;
+        }
+        $li = $li + 1;
+    }
+    return $ps;
+}
+
+/**
+ * Takes one SGD step on every parameter of the network.
+ *
+ * @param ps {list of int} tape indices of the parameters
+ * @param lr {float} the learning rate
+ * @return {null}
+ */
+func sgdStep(ps as list of int, lr as float) {
+    def k as int init 0;
+    while ($k < len($ps)) {
+        sgd($ps[$k], $lr);
+        $k = $k + 1;
+    }
+}
