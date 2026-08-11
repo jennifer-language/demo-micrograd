@@ -1,0 +1,139 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+  # Weekly, for the `drift` job below - the pinned `test` job is deterministic and
+  # would have nothing new to say.
+  schedule:
+    - cron: "0 6 * * 1"
+
+env:
+  JENNIFER_REPO: https://github.com/jennifer-language/jennifer.git
+  # Pinned to a release. Jennifer is pre-1.0 and takes breaking changes at
+  # milestone boundaries, so tracking `main` meant a language change could turn
+  # this repository red without a single line here changing. This is also the floor
+  # every .j file declares with `# pragma-jennifer-version: >=0.24.0`.
+  JENNIFER_PIN: "0.24.0"
+
+jobs:
+  test:
+    name: test ${{ matrix.edition }} (pinned release)
+    runs-on: ubuntu-latest
+    strategy:
+      # One broken edition must not cancel the others - "v1 red, v2 green" is
+      # exactly the signal worth having.
+      fail-fast: false
+      matrix:
+        edition: [v1, v2, v3, v4, v5]
+    steps:
+      - name: Check out this project
+        uses: actions/checkout@v4
+
+      # The release ships a .deb, so CI installs Jennifer the same way a reader
+      # would - no Go toolchain, no clone, no build. `-O` keeps the published
+      # filename, which the .sha256 file names. The package declares no Depends,
+      # and its postinst guards update-mime-database, so plain dpkg -i is enough.
+      - name: Install the pinned Jennifer release
+        working-directory: ${{ runner.temp }}
+        run: |
+          base="https://github.com/jennifer-language/jennifer/releases/download/$JENNIFER_PIN"
+          deb="jennifer_${JENNIFER_PIN}_amd64.deb"
+          curl -fsSLO "$base/$deb"
+          curl -fsSLO "$base/$deb.sha256"
+          sha256sum -c "$deb.sha256"
+          sudo dpkg -i "$deb"
+
+      # The pin is only real if the binary agrees. A version carrying `-dev` (or
+      # the bare `dev` of an unstamped source build) would satisfy *every*
+      # pragma-jennifer-version floor, silently switching off the check these files
+      # rely on - so assert the exact release rather than trusting the install.
+      - name: Verify the interpreter is the pinned release
+        run: |
+          got=$(jennifer version)
+          echo "jennifer version: $got"
+          if [ "$got" != "$JENNIFER_PIN" ]; then
+            echo "::error::expected jennifer $JENNIFER_PIN, got '$got'"
+            exit 1
+          fi
+
+      # Every *_test.j in the edition is an overlay; later editions have more than
+      # one, so discover them rather than listing them here.
+      - name: Run the test overlays
+        run: |
+          for t in *_test.j; do
+            echo "== jennifer test $t"
+            jennifer test "$t"
+          done
+        working-directory: ${{ matrix.edition }}
+
+      # A runnable program is a .j file with a shebang; an include like autograd.j
+      # or nn.j has none, so this runs the entry points and nothing else.
+      - name: Run the programs
+        run: |
+          for f in *.j; do
+            if head -1 "$f" | grep -q '^#!'; then
+              echo "== jennifer run $f"
+              jennifer run "$f"
+            fi
+          done
+        working-directory: ${{ matrix.edition }}
+
+  # Early warning, not a gate. Pinning `test` keeps this repository stable, but the
+  # editions are teaching material that readers run with whatever `jennifer` they
+  # have installed - so something still has to notice when the language moves out
+  # from under them. This job is allowed to fail: a red `drift` means "an edition
+  # needs updating", never "this pull request is broken".
+  #
+  # It builds from source because `main` has no release artifact to download.
+  # `make build` and not `go build`: the version string is written by
+  # scripts/gen-version.sh into internal/version/version_gen.go, which only the
+  # Makefile targets run, and an unstamped build reports "dev".
+  drift:
+    name: drift ${{ matrix.edition }} (jennifer main)
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        edition: [v1, v2, v3, v4, v5]
+    steps:
+      - name: Check out this project
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: stable
+
+      - name: Build the Jennifer interpreter from main
+        run: |
+          mkdir -p "$RUNNER_TEMP/bin"
+          git clone --branch main "$JENNIFER_REPO" "$RUNNER_TEMP/jennifer"
+          ( cd "$RUNNER_TEMP/jennifer" && make build && cp jennifer "$RUNNER_TEMP/bin/jennifer" )
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+
+      # No assertion here: between releases this reports "<tag>-dev+<n>.<sha>",
+      # which is expected, and a dev build waives the pragma floors by design.
+      - name: Show interpreter version
+        run: jennifer version
+
+      - name: Run the test overlays
+        run: |
+          for t in *_test.j; do
+            echo "== jennifer test $t"
+            jennifer test "$t"
+          done
+        working-directory: ${{ matrix.edition }}
+
+      - name: Run the programs
+        run: |
+          for f in *.j; do
+            if head -1 "$f" | grep -q '^#!'; then
+              echo "== jennifer run $f"
+              jennifer run "$f"
+            fi
+          done
+        working-directory: ${{ matrix.edition }}
