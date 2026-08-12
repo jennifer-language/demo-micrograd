@@ -1,193 +1,134 @@
-# demo-micrograd v7 - concurrency
+# demo-micrograd v8 - forward-mode AD
 
-Split a batch across workers, sum what they return. The data race that makes this
-delicate in most languages is not avoided here - it cannot be expressed.
+Seven editions took the tape for granted. This one builds autodiff **without** a
+tape, and the comparison explains why the other seven have one.
 
-Part of [demo-micrograd](../README.md). Read [v5](../v5/) first; v6 is optional.
+Part of [demo-micrograd](../README.md). Read [v1](../v1/) first; the rest is
+optional.
 
-## Why this is safe by construction
+## Dual numbers
 
-`spawn` deep-copies its enclosing scope at launch, and that includes the global
-`tape`. Each worker therefore gets a **private arena**: it can `resetTo`, build its
-shard's graph, run `backward` and read gradients with none of it visible to the
-parent or to its siblings.
+A dual number is a value paired with a derivative, `v + d*eps`, where `eps` is an
+infinitesimal with `eps*eps = 0`. Multiply two of them and the algebra does the
+work:
 
-`testSpawnGetsPrivateTape` states it directly - the worker appends five nodes and
-sees a tape of six, while the parent, which had one node before the spawn, still
-has one after:
+```
+(a.v + a.d*eps) * (b.v + b.d*eps)
+  = a.v*b.v + (a.d*b.v + a.v*b.d)*eps + a.d*b.d*eps^2
+  = a.v*b.v + (a.d*b.v + a.v*b.d)*eps
+```
+
+The `eps^2` term vanishes, and what is left in the `eps` slot is the product rule.
+It was not programmed in; it fell out.
 
 ```jennifer
-resetTo(0);
-def anchor as int init leaf(1.0);
-def worker as task of int init spawn { return growTape(5); };
-testing.assertEqual(task.wait($worker), 6);   # the worker's own tape
-testing.assertEqual(leaf(0.0), 1);            # the parent's, untouched
+def struct Dual { v as float, d as float };
+
+func dMul(a as Dual, b as Dual) {
+    return Dual{v: $a.v * $b.v, d: $a.d * $b.v + $a.v * $b.d};
+}
 ```
 
-This is the same property that forced the arena design back in v1, paying off from
-the other side. Value semantics made a shared mutable graph impossible, so nodes
-became integer indices into one global list. Now value semantics make that global
-list *private per task*, so sharding it needs no locks at all.
+`dual.j` is that struct and eleven functions over it. **No arena, no node indices,
+no `resetTo`, no backward pass, no global state at all** - `testForwardModeLeavesNoTape`
+asserts that a full forward-mode gradient leaves the tape exactly as it found it.
 
-A worker returns a `list of float` of parameter gradients - never tape indices,
-which would be meaningless in another task's arena.
+Note what this does to the language fight from v1. A `Dual` is small and never
+mutated, so value semantics are exactly right for it - copying on every call is
+what you want. The obstacle that forced the whole arena design never comes up,
+because forward mode has nothing to remember.
 
-## Correctness first
+## Both engines, same answers
 
-```
-1 worker vs 4 workers
-  loss 130.854910805263  vs  130.854910805263
-  worst gradient difference: 1.5987211554602254e-14
-```
-
-Close, and **not bit-identical** - which is worth stating precisely, because the
-first draft of `par.j` claimed the two "must agree exactly". They don't. Each
-worker sums its own samples before the shard totals are added together, and
-floating-point addition is not associative, so sharding re-associates the sum.
-That is reassociation, not error, but the docblock was wrong until the measurement
-corrected it.
-
-## What it actually buys: about 1.4x
+`modes.j` includes *both* engines and defines each computation twice. On v1's
+gradient check:
 
 ```
-2 -> 8 -> 8 -> 1 over 100 samples
-  1 worker(s):   260 ms  (1.00 x)
-  2 worker(s):   202 ms  (1.29 x)
-  4 worker(s):   184 ms  (1.41 x)
-  8 worker(s):   234 ms  (1.11 x)
+forward mode (3 passes, one per input)     reverse mode (1 pass, all at once)
+  df/dx = -0.0005447496928315809             df/dx = -0.0005447496928315809
+  df/dw = 0.0003631664618877206              df/dw = 0.0003631664618877206
+  df/db = 0.0001815832309438603              df/db = 0.0001815832309438603
 
-2 -> 16 -> 16 -> 1 over 150 samples
-  1 worker(s):  1400 ms  (1.00 x)
-  4 worker(s):   927 ms  (1.51 x)
-  8 worker(s):  1066 ms  (1.31 x)
+  identical: true
 ```
 
-Eight cores, and the best result is 1.5x. Eight workers are *slower* than four.
+Not "close" - `modes_test.j` compares them with `assertEqual`, exact float
+equality, and it passes. Two implementations sharing no struct, no function, and
+not even the direction the derivative travels, landing on the same bits. One test
+also pins a value to arithmetic done on paper, since two implementations can agree
+by sharing a misconception.
 
-The obvious guess - "too little work per worker" - is wrong, and the second table
-is what rules it out: a model with 14x the work per gradient scales the same. So
-the ceiling is not the workload size.
+## The cost, in both directions
 
-## The real cost: `spawn` copies the scope, not the task's inputs
+**Many inputs, one output** - the training shape. A neuron of `n` weights:
 
-The program ends with a control. The same pure-arithmetic loop, no allocation and
-nothing it needs from scope, split four ways:
+| n | forward | reverse |
+| --- | --- | --- |
+| 20 | 5 ms | 0 ms |
+| 50 | 27 ms | 2 ms |
+| 100 | 104 ms | 3 ms |
+| 200 | **421 ms** | **7 ms** |
 
-```
-control: pure arithmetic, nothing to copy
-  1 worker(s):  2205 ms  (1.00 x)
-  4 worker(s):  1114 ms  (1.98 x)
-```
+Forward mode needs one complete pass per input, and each pass is itself O(n), so
+the total is quadratic - the times quadruple as `n` doubles. Reverse mode builds
+the graph once and walks it back once: linear. At n=200 it is 60x ahead, and the
+gap keeps widening.
 
-1.98x - but the same function in a small standalone program gets **4.18x** on this
-machine. Same iterations, same core count. The difference is everything else that
-happens to be live when `spawn` runs.
+**One input, many outputs** - the same shape turned around. `y_j = tanh(x * c_j)`:
 
-A controlled experiment, identical work in both halves, one global added between
-them:
+| m | forward | reverse |
+| --- | --- | --- |
+| 20 | 0 ms | 5 ms |
+| 50 | 0 ms | 30 ms |
+| 100 | 0 ms | 133 ms |
+| 200 | **1 ms** | **566 ms** |
 
-| scope at the `spawn` | sequential | parallel | speedup |
-| --- | --- | --- | --- |
-| tiny | 1634 ms | 391 ms | **4.18x** |
-| one 200k-float global live | 1634 ms | 570 ms | **2.87x** |
+Now it is reverse mode paying per output - one `backward` each, over a graph that
+grows with `m` - while forward mode answers everything in a single pass, because
+the derivative rode along with each value as it was computed.
 
-The sequential time is unchanged, so the whole difference is in the spawn path -
-and `burn` never touches the ballast. **The deep copy is charged on what is live,
-not on what the task uses.** That is the price of "no shared memory, ever", and it
-is what caps the gradient tables above: by the time a shard runs, the arena, both
-datasets and both networks are all in scope to be copied.
+The rule behind both tables: **cost scales with the number of seeds you need.**
+Forward mode seeds an input; reverse mode seeds an output. Pick whichever side of
+your function is narrower.
 
-The practical reading: data parallelism here pays when a worker's compute clearly
-exceeds the cost of copying the live scope - and the way to help it is to keep less
-alive at the spawn point, not to add workers.
+Training is the extreme case of the first table - millions of parameters, one
+scalar loss - which is why every training framework is reverse mode, and why the
+first seven editions of this project are too.
 
-## The same code on `jennifer-tiny`: a 25x loss
+## What the tape is actually for
 
-Jennifer ships two binaries from one source - the default Go build and
-`jennifer-tiny`, the TinyGo one. On sequential work they are the same speed;
-v5's `classify.j` takes 8.97 s on `jennifer` and 9.08 s on `jennifer-tiny`.
+Forward mode needs no memory of the pass: once a value has been consumed, it can
+be forgotten, because its derivative already travelled onward with it. Reverse
+mode cannot do that. The derivative flows the other way, so every intermediate
+value has to still be there when the backward pass arrives.
 
-Then run this edition on it:
+That is the tape. It is not an implementation detail of v1's arena design - it is
+the **inherent memory cost of running the chain rule backwards**, and the price
+reverse mode pays for getting every input's derivative in one pass:
 
-```
-2 -> 8 -> 8 -> 1 over 100 samples          2 -> 16 -> 16 -> 1 over 150 samples
-  1 worker(s):   271 ms  (1.00 x)            1 worker(s):   1791 ms  (1.00 x)
-  2 worker(s):   807 ms  (0.34 x)            2 worker(s):   6154 ms  (0.29 x)
-  4 worker(s):   586 ms  (0.46 x)            4 worker(s):  11902 ms  (0.15 x)
-  8 worker(s):  1345 ms  (0.20 x)            8 worker(s):  40388 ms  (0.04 x)
-```
+|  | passes | memory |
+| --- | --- | --- |
+| forward | one per input | O(1) |
+| reverse | one per output | O(graph) |
 
-Every extra worker makes it worse, and the larger model collapses: **40 seconds
-where one worker took 1.8** - with the runtime saying so out loud,
-
-```
-GC Warning: Repeated allocation of very large block (appr. size 25832 KiB):
-	May lead to memory leak and poor performance
-```
-
-which is the per-spawn scope copy, seen from the allocator's side.
-
-Two things stack up. TinyGo's scheduler is **cooperative and single-threaded**, so
-`spawn` gives concurrency but no parallelism - the control loop measures 1.00x on
-`jennifer-tiny` against 4.18x on `jennifer`. And its conservative GC handles the
-repeated multi-megabyte copies far worse, so the cost that merely capped the speedup
-on the Go build becomes superlinear here. You pay for the copy and get nothing back.
-
-The same source, the same language version, one word of difference in the command -
-and data parallelism goes from a 1.5x win to a 25x loss. This is what the two
-binaries are: not a size optimization with the same behaviour, but different
-runtimes. Measure on the one you will ship.
-
-(The test overlays only run on the default binary - `jennifer-tiny test` reports
-that testing is a development feature and stops. So `jennifer-tiny` is for running
-the programs, not for checking them.)
-
-## And it made training worse
-
-```
-training: 40 full-batch epochs, 4 workers
-final accuracy: 0.9 in 4890 ms  (v5, mini-batch and sequential: 1.0)
-```
-
-Faster per step, worse per run. Sharding a batch parallelises **one gradient**, so
-using it naturally pushes you toward full-batch descent - and this problem prefers
-many small steps to few large ones. v4 already measured that: batch 10 beat batch
-20, and lowering the learning rate did not rescue it. Parallelism made each of 40
-steps cheaper; v5 took 250 cheaper-still steps and reached 1.00.
-
-Nothing here is an argument against data parallelism. It is an argument that
-"faster gradient" and "faster training" are different claims, and this project
-measures the one it makes.
+v5 spent its whole edition shaving that memory cost. v8 shows what you would be
+giving up to avoid it entirely.
 
 ## Files
 
 | File | What |
 | ---- | ---- |
-| `par.j` | `ShardResult`, `shardResult`, `shardsOf`, `reduceShards`, `batchGradient`, `applyGradients` |
-| `parallel.j` | correctness, both scaling tables, the control, and the training run |
-| `par_test.j` | 7 tests, including the private-tape property |
-| everything else | unchanged from v6 |
+| `dual.j` | the forward-mode engine: `Dual` plus eleven pure functions, no dependencies |
+| `modes.j` | each computation defined twice, once per engine; includes both |
+| `forward.j` | the agreement check and both cost tables |
+| `dual_test.j` | 9 tests over the dual arithmetic |
+| `modes_test.j` | 5 tests that the two engines agree |
+| everything else | unchanged from v7 |
 
 ## Run it
 
 ```sh
-jennifer run parallel.j       # ~16s
-jennifer test par_test.j
-
-jennifer-tiny run parallel.j  # ~100s, and worth seeing once
+jennifer run forward.j
+jennifer test dual_test.j
+jennifer test modes_test.j
 ```
-
-## A trap worth knowing
-
-Building a second network without clearing the arena first fails with an
-out-of-bounds tape index:
-
-```
-runtime error: list index 19906 out of bounds (len 340)
-```
-
-`keep` means *how many leading nodes are parameters*, so a model's parameters have
-to start at index 0. The second model was laid down after the first one's, and
-`resetTo(keep)` then truncated live parameters instead of the graph. `resetTo(0)`
-between models fixes it: **one arena, one model at a time.** This is the failure
-`testParamsAreTheLeadingNodes` was written to catch back in v3, met in the wild.
