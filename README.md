@@ -18,6 +18,7 @@ before it.
 | [`v3/`](v3/) | `3.0.0` | **a neuron and an MLP**: a neuron is `tanh(sum(w_i * x_i) + b)`; a layer is a list of neurons; a 2-layer MLP is the classic micrograd finale. The parameters are the leading leaf nodes; `resetTo(numParams)` rebuilds the graph each step |
 | [`v4/`](v4/) | `4.0.0` | **batching and a real dataset**: two-moons classification with mini-batch SGD, a margin loss and L2 |
 | [`v5/`](v5/) | `5.0.0` | **making it fast**: profile first, then stop zeroing the whole tape in `backward`, fold `value op constant` into one node, and apply L2 as weight decay instead of building it as graph. 17% faster, byte-identical output - and two predicted wins that measured at zero |
+| [`v6/`](v6/) | `6.0.0` | **seeing it**: the tape rendered as a Graphviz graph with the `dot` module, and the loss curve and decision boundary as SVG with `plot`. The topological order stops being a claim in prose |
 
 ## Run one
 
