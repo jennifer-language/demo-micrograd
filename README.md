@@ -2,12 +2,37 @@
 
 A tiny **scalar reverse-mode autodiff engine** written in
 [Jennifer](https://github.com/jennifer-language/jennifer), in the spirit of Andrej
-Karpathy's [micrograd](https://github.com/karpathy/micrograd) - built as a
-standalone example of a real Jennifer project.
+Karpathy's [micrograd](https://github.com/karpathy/micrograd) - a worked example of
+implementing an autodiff engine in Jennifer.
 
 It is written to be **read in order**. Each edition lives in its own directory and
 is a complete, runnable project; the interesting part is the diff from the one
 before it.
+
+## What this is for
+
+This is **teaching material, not a library.** The split into versions is the
+lesson: each edition adds one idea to the one before it, so you can read the diff
+and see exactly what that idea cost. Two things are being taught at once -
+
+- **how an autodiff engine is designed**: why a tape in topological order removes
+  the need for a sort, why an op enum plus an exhaustive `match` replaces a closure
+  per node, why the parameters have to be the leading nodes of the arena, and how
+  to tell a real optimization from a plausible one by measuring it;
+- **how to implement autodiff in Jennifer specifically**: value semantics and the
+  absence of closures are not obstacles to be worked around here - they are what
+  produce the design. A struct field cannot hold a `_backward` closure, and a
+  copied `Node` cannot be a shared graph node, so the engine becomes an op enum
+  plus integer indices into one arena. The rest follows from that engine: layering
+  it with `include`, testing it through `*_test.j` overlays, and measuring it with
+  `jennifer profile`.
+
+**It is not production-ready code, and it is not trying to be.** It is scalar - one
+node per arithmetic operation - so it is orders of magnitude too slow for real
+work; even the two-moons demo in v4 takes seconds for a network of 105 parameters.
+There is no tensor type, no autodiff over arrays, no GPU, no serialization, no
+numerical-stability work, and the API is shaped for reading rather than for use.
+Read it to understand how these systems work, then use a real framework.
 
 ## Editions
 
@@ -21,6 +46,7 @@ before it.
 | [`v6/`](v6/) | `6.0.0` | **seeing it**: the tape rendered as a Graphviz graph with the `dot` module, and the loss curve and decision boundary as SVG with `plot`. The topological order stops being a claim in prose |
 | [`v7/`](v7/) | `7.0.0` | **concurrency**: data-parallel batches with `spawn`. Every worker gets a private tape, so the data race is impossible by construction - and the deep copy that guarantees it caps the speedup at ~1.4x. The same code on `jennifer-tiny` is 25x *slower* |
 | [`v8/`](v8/) | `8.0.0` | **forward-mode AD**: the other half of autodiff, with dual numbers and no tape at all. One pass per *input* rather than per *output*, measured in both directions - and the reason reverse mode needs a tape in the first place |
+| `v9/`   | `9.0.0` | **real optimizers and multi-class**: momentum and Adam (per-parameter state alongside the arena), softmax with cross-entropy, and a three-class dataset |
 
 ## Run one
 
@@ -80,7 +106,6 @@ number - a chapter marker, not an API-compatibility claim.
 | Path          | What                                                        |
 | ------------- | ----------------------------------------------------------- |
 | `v1/` ...     | one self-contained edition per directory                     |
-| `JENNIFER.md` | the Jennifer language reference, for coding assistants       |
 | `.github/`    | CI: installs the pinned Jennifer release, runs every edition in a matrix |
 
 ## License
