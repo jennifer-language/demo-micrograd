@@ -19,6 +19,7 @@ before it.
 | [`v4/`](v4/) | `4.0.0` | **batching and a real dataset**: two-moons classification with mini-batch SGD, a margin loss and L2 |
 | [`v5/`](v5/) | `5.0.0` | **making it fast**: profile first, then stop zeroing the whole tape in `backward`, fold `value op constant` into one node, and apply L2 as weight decay instead of building it as graph. 17% faster, byte-identical output - and two predicted wins that measured at zero |
 | [`v6/`](v6/) | `6.0.0` | **seeing it**: the tape rendered as a Graphviz graph with the `dot` module, and the loss curve and decision boundary as SVG with `plot`. The topological order stops being a claim in prose |
+| [`v7/`](v7/) | `7.0.0` | **concurrency**: data-parallel batches with `spawn`. Every worker gets a private tape, so the data race is impossible by construction - and the deep copy that guarantees it caps the speedup at ~1.4x. The same code on `jennifer-tiny` is 25x *slower* |
 
 ## Run one
 
