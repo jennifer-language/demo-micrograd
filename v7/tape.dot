@@ -1,0 +1,15 @@
+digraph "tape" {
+  rankdir="BT";
+  node [fontname="monospace", fontsize="10"];
+  "n0" [label="#0 Leaf\ndata 2.0000\ngrad -0.0005", shape="box"];
+  "n1" [label="#1 Leaf\ndata -3.0000\ngrad 0.0004", shape="box"];
+  "n2" [label="#2 Leaf\ndata 1.0000\ngrad 0.0002", shape="box"];
+  "n3" [label="#3 Mul\ndata -6.0000\ngrad 0.0002", shape="ellipse"];
+  "n4" [label="#4 Add\ndata -5.0000\ngrad 0.0002", shape="ellipse"];
+  "n5" [label="#5 Tanh\ndata -0.9999\ngrad 1.0000", shape="ellipse"];
+  "n0" -> "n3";
+  "n1" -> "n3";
+  "n3" -> "n4";
+  "n2" -> "n4";
+  "n4" -> "n5";
+}
