@@ -1,7 +1,7 @@
 #!/usr/bin/env -S jennifer run
 # SPDX-License-Identifier: MIT
 # SPDX-FileCopyrightText: Copyright (C) 2026 mplx <jennifer@mplx.dev>
-# pragma-jennifer-version: >=0.24.0
+# pragma-jennifer-version: >=0.27.0
 
 /**
  * Forward mode against reverse mode, on the same functions.
@@ -91,7 +91,7 @@ while ($si < len($sizes)) {
     def worst as float init 0.0;
     def cmp as int init 0;
     while ($cmp < $n) {
-        def gap as float init $fwd[$cmp] -$rev[$cmp];
+        def gap as float init $fwd[$cmp] - $rev[$cmp];
         if ($gap < 0.0) {
             $gap = -$gap;
         }
@@ -140,7 +140,7 @@ while ($wi2 < len($widths)) {
     def worst2 as float init 0.0;
     def cmp2 as int init 0;
     while ($cmp2 < $m) {
-        def gap2 as float init $fwd2[$cmp2] -$rev2[$cmp2];
+        def gap2 as float init $fwd2[$cmp2] - $rev2[$cmp2];
         if ($gap2 < 0.0) {
             $gap2 = -$gap2;
         }

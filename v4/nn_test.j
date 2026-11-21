@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # SPDX-FileCopyrightText: Copyright (C) 2026 mplx <jennifer@mplx.dev>
-# pragma-jennifer-version: >=0.24.0
+# pragma-jennifer-version: >=0.27.0
 
 /**
  * Tests for the neuron / layer / MLP layer in `nn.j`.
@@ -164,7 +164,7 @@ func testSgdStepMovesEveryParameter() {
     sgdStep($prm, 0.1);
     $k = 0;
     while ($k < len($prm)) {
-        testing.assertEqual(valueOf($prm[$k]), $before[$k] -0.1 * $grads[$k]);
+        testing.assertEqual(valueOf($prm[$k]), $before[$k] - 0.1 * $grads[$k]);
         $k = $k + 1;
     }
 }

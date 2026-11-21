@@ -1,7 +1,7 @@
 #!/usr/bin/env -S jennifer run
 # SPDX-License-Identifier: MIT
 # SPDX-FileCopyrightText: Copyright (C) 2026 mplx <jennifer@mplx.dev>
-# pragma-jennifer-version: >=0.24.0
+# pragma-jennifer-version: >=0.27.0
 
 /**
  * Data-parallel training on two moons.
@@ -67,7 +67,7 @@ def sharded as ShardResult init batchGradient(
 def worst as float init 0.0;
 def pIdx as int init 0;
 while ($pIdx < $numParams) {
-    def diff as float init math.abs($reference.grads[$pIdx] -$sharded.grads[$pIdx]);
+    def diff as float init math.abs($reference.grads[$pIdx] - $sharded.grads[$pIdx]);
     if ($diff > $worst) {
         $worst = $diff;
     }

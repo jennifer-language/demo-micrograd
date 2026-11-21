@@ -102,6 +102,6 @@ Two things cost time here, both worth knowing:
 - **`%f|prec=4`, not `%f[|prec=4]`.** The `[...]` in the reference's
   `%verb[|key=value]` notation marks the modifiers as *optional* - it is not part
   of the syntax. Written with brackets, the format string prints literally.
-- **Truncating with `strings.substring(s, 0, 7)` is a runtime error** when `s` is
+- **Truncating with a slice, `$s[..7]`, is a runtime error** when `s` is
   shorter than 7 characters, which `"2.0"` is. Format to a precision instead of
   cutting a string to a width.

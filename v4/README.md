@@ -75,7 +75,7 @@ what [v5](../README.md#editions) is about:
 
 - `backward` zeroes the **entire** tape on every call, including the 105 parameter
   nodes it is about to overwrite anyway;
-- `resetTo` copies the surviving prefix with `lists.slice` rather than truncating;
+- `resetTo` copies the surviving prefix rather than truncating it in place;
 - every constant - the `1.0` in the margin, the `1/n` scale, `alpha` - costs a
   throwaway leaf node plus a full `Mul` node.
 

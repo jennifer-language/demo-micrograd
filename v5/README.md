@@ -125,6 +125,10 @@ and the README should not claim otherwise. The deeper fix (a logical tape length
 so the prefix is never copied at all) would touch every `len($tape)` in the engine
 for the 1.5% the profile measured. Not worth it.
 
+The editions before this one use the native slice too now: Jennifer 0.27
+deprecates `lists.slice`, and v1 to v4 were updated for it, so this change no longer
+shows in the v4-to-v5 diff. The measurement above is from when it still did.
+
 ## What is left
 
 `node()` is still 21% of the run and `accum()` 15%. Those are 612,005 node

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # SPDX-FileCopyrightText: Copyright (C) 2026 mplx <jennifer@mplx.dev>
-# pragma-jennifer-version: >=0.24.0
+# pragma-jennifer-version: >=0.27.0
 
 /**
  * Cross-validation: two independent engines must produce the same derivatives.
@@ -106,8 +106,8 @@ func testBothEnginesAgreeWithPenAndPaper() {
     def fwd as list of float init forwardGradient([0.5], [2.0]);
     def rev as list of float init reverseGradient([0.5], [2.0]);
 
-    testing.assertTrue(math.abs($fwd[0] -$expected) < 1.0e-12);
-    testing.assertTrue(math.abs($rev[0] -$expected) < 1.0e-12);
+    testing.assertTrue(math.abs($fwd[0] - $expected) < 1.0e-12);
+    testing.assertTrue(math.abs($rev[0] - $expected) < 1.0e-12);
 }
 
 /**

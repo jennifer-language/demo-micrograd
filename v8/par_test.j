@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # SPDX-FileCopyrightText: Copyright (C) 2026 mplx <jennifer@mplx.dev>
-# pragma-jennifer-version: >=0.24.0
+# pragma-jennifer-version: >=0.27.0
 
 /**
  * Tests for the data-parallel layer in `par.j`.
@@ -153,7 +153,7 @@ func testShardedGradientMatchesInline() {
     testing.assertTrue(math.abs($inline.loss - $split.loss) < 1.0e-12);
     def k as int init 0;
     while ($k < $numP) {
-        testing.assertTrue(math.abs($inline.grads[$k] -$split.grads[$k]) < 1.0e-12);
+        testing.assertTrue(math.abs($inline.grads[$k] - $split.grads[$k]) < 1.0e-12);
         $k = $k + 1;
     }
 }

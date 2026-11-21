@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # SPDX-FileCopyrightText: Copyright (C) 2026 mplx <jennifer@mplx.dev>
-# pragma-jennifer-version: >=0.24.0
+# pragma-jennifer-version: >=0.27.0
 
 /**
  * Rendering the tape: the computation graph as Graphviz DOT, and training
@@ -90,7 +90,7 @@ func tapeToDot() {
     while ($i < len($tape)) {
         def n as Node init $tape[$i];
         # %f|prec=N, not a fixed-width substring: a short value like "2.0" has
-        # nothing to cut, and substring() past the end is a runtime error.
+        # nothing to cut, and a slice past the end is a runtime error.
         def value as string init io.sprintf("%f|prec=4", $n.data);
         def grad as string init io.sprintf("%f|prec=4", $n.grad);
         def label as string init labelOf($i);
