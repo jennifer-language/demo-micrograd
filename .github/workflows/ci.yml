@@ -14,8 +14,8 @@ env:
   # Pinned to a release. Jennifer is pre-1.0 and takes breaking changes at
   # milestone boundaries, so tracking `main` meant a language change could turn
   # this repository red without a single line here changing. This is also the floor
-  # every .j file declares with `# pragma-jennifer-version: >=0.24.0`.
-  JENNIFER_PIN: "0.24.0"
+  # every .j file declares with `# pragma-jennifer-version: >=0.27.0`.
+  JENNIFER_PIN: "0.27.0"
 
 jobs:
   test:
@@ -26,7 +26,7 @@ jobs:
       # exactly the signal worth having.
       fail-fast: false
       matrix:
-        edition: [v1, v2, v3, v4, v5]
+        edition: [v1, v2, v3, v4, v5, v6, v7, v8]
     steps:
       - name: Check out this project
         uses: actions/checkout@v4
@@ -87,9 +87,10 @@ jobs:
   # needs updating", never "this pull request is broken".
   #
   # It builds from source because `main` has no release artifact to download.
-  # `make build` and not `go build`: the version string is written by
+  # `make build-go` and not `go build`: the version string is written by
   # scripts/gen-version.sh into internal/version/version_gen.go, which only the
-  # Makefile targets run, and an unstamped build reports "dev".
+  # Makefile targets run, and an unstamped build reports "dev". Not `make build`,
+  # which also needs TinyGo for jennifer-tiny.
   drift:
     name: drift ${{ matrix.edition }} (jennifer main)
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
@@ -98,7 +99,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        edition: [v1, v2, v3, v4, v5]
+        edition: [v1, v2, v3, v4, v5, v6, v7, v8]
     steps:
       - name: Check out this project
         uses: actions/checkout@v4
@@ -112,7 +113,7 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/bin"
           git clone --branch main "$JENNIFER_REPO" "$RUNNER_TEMP/jennifer"
-          ( cd "$RUNNER_TEMP/jennifer" && make build && cp jennifer "$RUNNER_TEMP/bin/jennifer" )
+          ( cd "$RUNNER_TEMP/jennifer" && make build-go && cp jennifer "$RUNNER_TEMP/bin/jennifer" )
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
 
       # No assertion here: between releases this reports "<tag>-dev+<n>.<sha>",
