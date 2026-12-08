@@ -50,6 +50,8 @@ Read it to understand how these systems work, then use a real framework.
 
 ## Run one
 
+Every edition needs Jennifer 0.29.0 or newer.
+
 ```sh
 cd v1
 jennifer run main.j             # the two demos
@@ -79,6 +81,9 @@ git diff --no-index v1 v2
 git diff --no-index v1/autograd.j v2/autograd.j   # just the engine
 ```
 
+The directories, not the tags: `v1` and `v2` here are paths, and `--no-index`
+keeps git from reading them as revisions.
+
 Every edition lands as **two commits**: one that copies the previous edition
 verbatim, then one that changes it. That second commit *is* the diff above, so it
 can be linked and reviewed on its own.
@@ -95,11 +100,28 @@ Editions are directories on `main` rather than long-lived branches, so that
   Better a red weekly check than a learner hitting a parse error;
 - a change that belongs in *all* editions (a doc convention, a license header) is
   one commit, not one cherry-pick per branch;
-- an edition can still be fixed independently forever: edit `v1/`, tag `1.0.1`,
-  and the others are untouched.
+- an edition can still be fixed independently forever: edit `v1/`, tag the next
+  `1.0.x`, and the others are untouched.
 
-Editions are tagged `N.0.0` when they land. The major number is the edition
-number - a chapter marker, not an API-compatibility claim.
+## Versions
+
+Each edition is versioned on its own, and its tags describe only its directory.
+
+| Tag     | Meaning                                                              |
+| ------- | -------------------------------------------------------------------- |
+| `N.0.0` | edition N as it landed                                               |
+| `N.0.x` | a later fix to edition N, or a change made across all editions       |
+
+The major number is the edition number - a chapter marker, not an
+API-compatibility claim. A change made across all editions, such as a new
+Jennifer floor, is one commit and bumps every edition's patch number, so `1.0.2`
+to `8.0.2` all name the same commit. All editions declare the same floor
+(`# pragma-jennifer-version`), so the diff between two editions shows only the
+idea that separates them. To see what changed in one edition since it landed:
+
+```sh
+git diff 1.0.0 1.0.2 -- v1
+```
 
 ## Repository layout
 
