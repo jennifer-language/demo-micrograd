@@ -14,8 +14,8 @@ env:
   # Pinned to a release. Jennifer is pre-1.0 and takes breaking changes at
   # milestone boundaries, so tracking `main` meant a language change could turn
   # this repository red without a single line here changing. This is also the floor
-  # every .j file declares with `# pragma-jennifer-version: >=0.27.0`.
-  JENNIFER_PIN: "0.27.0"
+  # every .j file declares with `# pragma-jennifer-version: >=0.29.0`.
+  JENNIFER_PIN: "0.29.0"
 
 jobs:
   test:
