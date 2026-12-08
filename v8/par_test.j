@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # SPDX-FileCopyrightText: Copyright (C) 2026 mplx <jennifer@mplx.dev>
-# pragma-jennifer-version: >=0.27.0
+# pragma-jennifer-version: >=0.29.0
 
 /**
  * Tests for the data-parallel layer in `par.j`.
@@ -34,7 +34,7 @@ func testSpawnGetsPrivateTape() {
     resetTo(0);
     def anchor as int init leaf(1.0);
     testing.assertEqual($anchor, 0); # the parent's only node
-    
+
     def worker as task of int init spawn {
         return growTape(5);
     };

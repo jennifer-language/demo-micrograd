@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # SPDX-FileCopyrightText: Copyright (C) 2026 mplx <jennifer@mplx.dev>
-# pragma-jennifer-version: >=0.27.0
+# pragma-jennifer-version: >=0.29.0
 
 /**
  * Tests for the dual-number engine in `dual.j`.
@@ -99,7 +99,7 @@ func testTranscendentals() {
     def ex as Dual init dExp(dSeed(1.5));
     testing.assertEqual($ex.v, math.exp(1.5));
     testing.assertEqual($ex.d, math.exp(1.5)); # its own derivative
-    
+
     def lg as Dual init dLog(dSeed(4.0));
     testing.assertEqual($lg.v, math.ln(4.0));
     testing.assertEqual($lg.d, 0.25);

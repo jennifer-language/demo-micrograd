@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # SPDX-FileCopyrightText: Copyright (C) 2026 mplx <jennifer@mplx.dev>
-# pragma-jennifer-version: >=0.27.0
+# pragma-jennifer-version: >=0.29.0
 
 /**
  * Cross-validation: two independent engines must produce the same derivatives.
@@ -121,7 +121,7 @@ func testBothEnginesAgreeWithPenAndPaper() {
 func testForwardModeLeavesNoTape() {
     resetTo(0);
     def before as int init leaf(1.0); # index 0, so the tape holds exactly 1 node
-    
+
     def ignored as list of float init forwardGradient([0.5, 1.5, -2.0], [1.0, 2.0, 3.0]);
     testing.assertEqual(len($ignored), 3);
 

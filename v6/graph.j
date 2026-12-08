@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # SPDX-FileCopyrightText: Copyright (C) 2026 mplx <jennifer@mplx.dev>
-# pragma-jennifer-version: >=0.27.0
+# pragma-jennifer-version: >=0.29.0
 
 /**
  * Rendering the tape: the computation graph as Graphviz DOT, and training
@@ -100,7 +100,7 @@ func tapeToDot() {
             else {
             }
         }
-        $g = dot.nodeWith(
+        $g = dot.attributedNode(
             $g,
             idOf($i),
             {"label": "{$label}\ndata {$value}\ngrad {$grad}", "shape": $shape});

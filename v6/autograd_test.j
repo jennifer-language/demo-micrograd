@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # SPDX-FileCopyrightText: Copyright (C) 2026 mplx <jennifer@mplx.dev>
-# pragma-jennifer-version: >=0.27.0
+# pragma-jennifer-version: >=0.29.0
 
 /**
  * The project's own tests - gradient checks against hand-derived derivatives.
@@ -270,7 +270,7 @@ func testFoldingAllocatesOneNode() {
     def folded as int init mulc($a, 2.0);
     testing.assertEqual(valueOf($folded), 6.0);
     testing.assertEqual(leaf(0.0), 2); # leaf + mulc == 2 nodes so far
-    
+
     resetTo(0);
     def b as int init leaf(3.0);
     def viaLeaf as int init mul($b, leaf(2.0));
