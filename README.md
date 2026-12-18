@@ -46,7 +46,7 @@ Read it to understand how these systems work, then use a real framework.
 | [`v6/`](v6/) | `6.0.0` | **seeing it**: the tape rendered as a Graphviz graph with the `dot` module, and the loss curve and decision boundary as SVG with `plot`. The topological order stops being a claim in prose |
 | [`v7/`](v7/) | `7.0.0` | **concurrency**: data-parallel batches with `spawn`. Every worker gets a private tape, so the data race is impossible by construction - and the deep copy that guarantees it caps the speedup at ~1.4x. The same code on `jennifer-tiny` is 25x *slower* |
 | [`v8/`](v8/) | `8.0.0` | **forward-mode AD**: the other half of autodiff, with dual numbers and no tape at all. One pass per *input* rather than per *output*, measured in both directions - and the reason reverse mode needs a tape in the first place |
-| `v9/`   | `9.0.0` | **real optimizers and multi-class**: momentum and Adam (per-parameter state alongside the arena), softmax with cross-entropy, and a three-class dataset |
+| `v9/` (planned) | - | **real optimizers and multi-class**: momentum and Adam (per-parameter state alongside the arena), softmax with cross-entropy, and a three-class dataset |
 
 ## Run one
 

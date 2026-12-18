@@ -74,7 +74,7 @@ picture shows that immediately where an accuracy number hides it.
 | ---- | ---- |
 | `graph.j` | `tapeToDot`, `tapeIsTopological`, `lossChart`, `boundaryChart`; includes `nn.j` |
 | `viz.j` | writes `tape.dot`, `loss.svg`, `boundary.svg` |
-| `graph_test.j` | 8 tests over the emitted DOT and SVG structure |
+| `graph_test.j` | 9 tests over the emitted DOT and SVG structure |
 | everything else | unchanged from v5 |
 
 `boundaryChart` takes plain `list of list of float` coordinates rather than a
