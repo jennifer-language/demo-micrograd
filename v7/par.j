@@ -119,13 +119,13 @@ func shardsOf(idx as list of int, workers as int) {
  * Sums shard results into one loss and one gradient vector.
  *
  * @param parts {list of ShardResult} what the workers returned
- * @param numParams {int} how many parameters each gradient vector has
+ * @param numParamsArg {int} how many parameters each gradient vector has
  * @return {ShardResult} the summed loss and element-wise summed gradients
  */
-func reduceShards(parts as list of ShardResult, numParams as int) {
+func reduceShards(parts as list of ShardResult, numParamsArg as int) {
     def gs as list of float init [];
     def k as int init 0;
-    while ($k < $numParams) {
+    while ($k < $numParamsArg) {
         $gs[] = 0.0;
         $k = $k + 1;
     }
@@ -134,7 +134,7 @@ func reduceShards(parts as list of ShardResult, numParams as int) {
     while ($p < len($parts)) {
         $loss = $loss + $parts[$p].loss;
         $k = 0;
-        while ($k < $numParams) {
+        while ($k < $numParamsArg) {
             $gs[$k] = $gs[$k] + $parts[$p].grads[$k];
             $k = $k + 1;
         }

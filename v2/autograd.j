@@ -86,12 +86,12 @@ def tape as list of Node init [];
  * @param d {float} the node's forward value
  * @param o {Op} the operation that produced it
  * @param a {int} first operand's tape index, or -1 for none
- * @param b {int} second operand's tape index, or -1 for none
+ * @param bArg {int} second operand's tape index, or -1 for none
  * @param c {float} the constant operand, for the ops that take one; else 0.0
  * @return {int} the new node's index, which is its identity from here on
  */
-func node(d as float, o as Op, a as int, b as int, c as float) {
-    $tape[] = Node{data: $d, grad: 0.0, op: $o, a: $a, b: $b, c: $c};
+func node(d as float, o as Op, a as int, bArg as int, c as float) {
+    $tape[] = Node{data: $d, grad: 0.0, op: $o, a: $a, b: $bArg, c: $c};
     return len($tape) - 1;
 }
 
@@ -100,11 +100,11 @@ func node(d as float, o as Op, a as int, b as int, c as float) {
 /**
  * Creates a leaf: an input or a learnable parameter, with no operands.
  *
- * @param x {float} the value
+ * @param xArg {float} the value
  * @return {int} the new node's tape index
  */
-func leaf(x as float) {
-    return node($x, Op.Leaf, -1, -1, 0.0);
+func leaf(xArg as float) {
+    return node($xArg, Op.Leaf, -1, -1, 0.0);
 }
 
 /**
@@ -233,16 +233,16 @@ func accum(i as int, g as float) {
  * is fully accumulated by the time the walk reaches it. The `match` on `Op` is
  * exhaustive, so every operation is guaranteed to have a backward rule.
  *
- * @param out {int} tape index of the output node to differentiate
+ * @param outArg {int} tape index of the output node to differentiate
  * @return {null}
  */
-func backward(out as int) {
+func backward(outArg as int) {
     def i as int init 0;
     while ($i < len($tape)) {
         $tape[$i].grad = 0.0;
         $i = $i + 1;
     }
-    $tape[$out].grad = 1.0;
+    $tape[$outArg].grad = 1.0;
     $i = len($tape) - 1;
     while ($i >= 0) {
         def n as Node init $tape[$i];
@@ -335,9 +335,9 @@ func resetTo(keep as int) {
  * Nudges a parameter node one gradient-descent step against its gradient.
  *
  * @param i {int} the parameter node's tape index
- * @param lr {float} the learning rate
+ * @param lrArg {float} the learning rate
  * @return {null}
  */
-func sgd(i as int, lr as float) {
-    $tape[$i].data = $tape[$i].data - $lr * $tape[$i].grad;
+func sgd(i as int, lrArg as float) {
+    $tape[$i].data = $tape[$i].data - $lrArg * $tape[$i].grad;
 }
