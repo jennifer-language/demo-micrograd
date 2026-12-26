@@ -50,7 +50,7 @@ Read it to understand how these systems work, then use a real framework.
 
 ## Run one
 
-Every edition needs Jennifer 0.29.0 or newer.
+Every edition needs Jennifer 0.31.0 or newer.
 
 ```sh
 cd v1

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # SPDX-FileCopyrightText: Copyright (C) 2026 mplx <mplx@jennifer-lang.dev>
-# pragma-jennifer-version: >=0.29.0
+# pragma-jennifer-version: >=0.31.0
 
 /**
  * Rendering the tape: the computation graph as Graphviz DOT, and training
@@ -158,7 +158,7 @@ func lossChart(losses as list of float, title as string) {
         $steps[] = convert.toFloat($k);
         $k = $k + 1;
     }
-    def opts as plot.Options init plot.defaults();
+    def opts as plot.Options init plot.Options{};
     $opts.title = $title;
     $opts.xLabel = "epoch";
     $opts.yLabel = "loss";
@@ -327,7 +327,7 @@ func boundaryChart(
     $edge.color = "#444444";
     $edge.shape = "square";
 
-    def opts as plot.Options init plot.defaults();
+    def opts as plot.Options init plot.Options{};
     $opts.title = "two moons: decision boundary";
     $opts.xLabel = "x1";
     $opts.yLabel = "x2";

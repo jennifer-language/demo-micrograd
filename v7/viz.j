@@ -1,7 +1,7 @@
 #!/usr/bin/env -S jennifer run
 # SPDX-License-Identifier: MIT
 # SPDX-FileCopyrightText: Copyright (C) 2026 mplx <mplx@jennifer-lang.dev>
-# pragma-jennifer-version: >=0.29.0
+# pragma-jennifer-version: >=0.31.0
 
 /**
  * Draws the three pictures this project has been describing in words.
@@ -106,8 +106,8 @@ io.printf(
     $lossHistory[0],
     $lossHistory[len($lossHistory) - 1]);
 
-plot.save(lossChart($lossHistory, "two moons: mean batch loss"), "loss.svg");
+plot.writeFile("loss.svg", lossChart($lossHistory, "two moons: mean batch loss"));
 io.printf("wrote loss.svg\n");
 
-plot.save(boundaryChart($net, $data.xs, $data.ys, $numParams, 45), "boundary.svg");
+plot.writeFile("boundary.svg", boundaryChart($net, $data.xs, $data.ys, $numParams, 45));
 io.printf("wrote boundary.svg\n");
