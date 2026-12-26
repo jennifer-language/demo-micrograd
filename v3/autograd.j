@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-# SPDX-FileCopyrightText: Copyright (C) 2026 mplx <jennifer@mplx.dev>
+# SPDX-FileCopyrightText: Copyright (C) 2026 mplx <mplx@jennifer-lang.dev>
 # pragma-jennifer-version: >=0.29.0
 
 /**
@@ -28,7 +28,7 @@
  * declarations-only and could not hold the mutable global `tape` the arena needs.
  *
  * @module autograd
- * @author mplx <jennifer@mplx.dev>
+ * @author mplx <mplx@jennifer-lang.dev>
  * @license MIT
  * @see https://github.com/karpathy/micrograd
  */
